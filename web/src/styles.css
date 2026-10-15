@@ -1296,3 +1296,21 @@ a,
     grid-template-columns: 1fr;
   }
 }
+
+/* iOS 设备页：应用管理 */
+.ios-syslog-preview {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* File-only iOS importer: keep the existing platform typography/color tokens. */
+.ios-import-select { display: block; width: min(100%, 36rem); margin-top: 6px; padding: 8px 12px; border: 1px solid #bfc7d0; border-radius: 6px; background: #fff; color: inherit; font: inherit; }
+.ios-import-select:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.ios-import-select:disabled { background: #f5f5f5; color: #6b7280; }

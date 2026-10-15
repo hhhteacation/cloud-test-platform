@@ -14,6 +14,7 @@ import { Alert, Button, Skeleton, Tag } from 'antd'
 import type { CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { runPath } from '../navigation/platformNavigation'
 import { StatusTag } from '../components/StatusTag'
 import { EXECUTION_PHASES } from '../components/execution/executionDefinitions'
 import { isRealPlatform } from '../platform/client'
@@ -66,6 +67,7 @@ export function selectPrimaryRun(task: TestTask | undefined) {
 
   const priorities: Record<TestTask['status'], DeviceRunResult['status'][]> = {
     draft: ['queued', 'running', 'failed', 'blocked', 'passed'],
+    awaiting_gates: ['queued', 'running', 'blocked', 'failed'],
     queued: ['queued', 'running', 'failed', 'blocked', 'passed'],
     running: ['running', 'failed', 'blocked', 'queued', 'passed'],
     passed: ['passed', 'running', 'queued', 'failed', 'blocked'],
@@ -173,9 +175,11 @@ export function OverviewPage() {
   const navigate = useNavigate()
   const { tasks, loading: tasksLoading, error: taskError } = usePlatformTasks(true)
   const { devices, loading: devicesLoading, error: deviceError } = usePlatformDevices()
-  const latestTask = tasks[0]
-  const signalTask = selectSignalTask(tasks)
-  const ratedTask = tasks.find((task) => typeof task.passRate === 'number')
+  // The existing rail describes the Android worker only; never project iOS into it.
+  const androidTasks = tasks.filter((task) => task.platform === 'android')
+  const latestTask = androidTasks[0]
+  const signalTask = selectSignalTask(androidTasks)
+  const ratedTask = androidTasks.find((task) => typeof task.passRate === 'number')
   const adbDevices = devices.filter((device) => device.eligible && device.executionMode === 'adb')
   const primaryRun = selectPrimaryRun(signalTask)
   const adbDevice = selectSignalDevice(signalTask, primaryRun, adbDevices)
@@ -201,17 +205,18 @@ export function OverviewPage() {
 
       <section className="overview-hero" aria-labelledby="overview-title">
         <div className="overview-intro">
-          <p className="overview-kicker">ANDROID LAB · VIDEO SDK COMPATIBILITY</p>
-          <h1 id="overview-title">真机视频兼容测试</h1>
+          <p className="overview-kicker">COMPATIBILITY LAB · VIDEO SDK</p>
+          <h1 id="overview-title">SDK 兼容测试工作台</h1>
           <p className="overview-description">
-            上传 APK 与 MP4，在 Android 真机完成 SDK 处理，并回收可验证的 output.mp4、日志与测试报告。
+            Android 与 iOS 使用独立运行页面。下方执行轨道展示现有 Android 链路；iOS 新建入口展示待开放的测试方式与流程。
           </p>
           <div className="overview-actions">
-            <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => navigate('/create')}>
-              创建测试任务
+            <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => navigate('/android/runs/new')}>
+              Android 新建测试
             </Button>
-            <Button type="text" size="large" onClick={() => navigate('/tasks')}>
-              查看全部任务 <ArrowRightOutlined />
+            <Button size="large" onClick={() => navigate('/ios/runs')}>iOS 运行台</Button>
+            <Button type="text" size="large" onClick={() => navigate('/android/history')}>
+              Android 运行记录 <ArrowRightOutlined />
             </Button>
           </div>
           <div className="overview-mode-summary">
@@ -221,7 +226,7 @@ export function OverviewPage() {
               <span>
                 {isRealPlatform
                   ? 'Fastify、SQLite 与 ADB Worker 负责真实调度，失败结果不会被模拟成功替代。'
-                  : '当前显式启用了 Mock 模式；切换到真实后端后即可上传文件并调度设备。'}
+                  : '当前显式启用了 Mock 模式；演示结果不代表真机成功，iOS 执行能力仍受开放门禁约束。'}
               </span>
             </div>
           </div>
@@ -234,7 +239,7 @@ export function OverviewPage() {
           progress={progress}
           railSteps={railSteps}
           dataError={dataError}
-          onOpenTask={() => navigate(signalTask ? `/execution/${signalTask.id}` : '/create')}
+          onOpenTask={() => navigate(signalTask ? runPath(signalTask) ?? '/android/runs' : '/android/runs/new')}
         />
       </section>
 
@@ -252,15 +257,15 @@ export function OverviewPage() {
               caption={readyDeviceCount ? 'ADB 真机在线' : '等待真机连接'}
               online={readyDeviceCount > 0}
             />
-            <Metric label="LAST / PASS RATE" value={`${ratedTask?.passRate ?? 0}%`} caption="最近任务通过率" />
-            <Metric label="TIMEOUT / DEFAULT" value="300s" caption="单设备执行上限" />
+            <Metric label="LAST / PASS RATE" value={`${ratedTask?.passRate ?? 0}%`} caption="最近 Android 任务通过率" />
+            <Metric label="TIMEOUT / DEFAULT" value="300s" caption="Android 单设备执行上限" />
           </section>
 
           <section className="overview-bottom-grid">
             <RecentTaskPanel
               latestTask={latestTask}
               progress={latestTask?.progress ?? 0}
-              onView={() => navigate(latestTask ? `/execution/${latestTask.id}` : '/tasks')}
+              onView={() => navigate(latestTask ? runPath(latestTask) ?? '/android/history' : '/android/history')}
             />
             <ExecutionContract />
           </section>

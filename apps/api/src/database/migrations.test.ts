@@ -68,11 +68,21 @@ describe("数据库迁移", () => {
       "017-endpoint-health",
       "018-endpoint-observation-freshness",
       "019-network-connection-operation-transport-snapshot",
+      "020-ios-xcode-project",
+      "021-ios-xcode-preparations",
+      "022-ios-xcode-builds",
+      "023-ios-xcode-task-promotion",
+      "024-ios-xcode-execution-guards",
+      "025-ios-task-device-checks",
+      "026-ios-task-execution-leases",
+      "027-ios-task-execution-lease-bundle-id",
+      "028-ios-xcode-result-receipts",
+      "029-ios-xcode-output-artifacts",
     ]);
     expect(second.appliedMigrationIds).toEqual([]);
     expect(
       db.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get(),
-    ).toMatchObject({ count: 19 });
+    ).toMatchObject({ count: DATABASE_MIGRATIONS.length });
     db.close();
   });
 
@@ -287,6 +297,16 @@ describe("数据库迁移", () => {
       "017-endpoint-health",
       "018-endpoint-observation-freshness",
       "019-network-connection-operation-transport-snapshot",
+      "020-ios-xcode-project",
+      "021-ios-xcode-preparations",
+      "022-ios-xcode-builds",
+      "023-ios-xcode-task-promotion",
+      "024-ios-xcode-execution-guards",
+      "025-ios-task-device-checks",
+      "026-ios-task-execution-leases",
+      "027-ios-task-execution-lease-bundle-id",
+      "028-ios-xcode-result-receipts",
+      "029-ios-xcode-output-artifacts",
     ]);
     expect(
       db
@@ -401,6 +421,16 @@ describe("数据库迁移", () => {
       "017-endpoint-health",
       "018-endpoint-observation-freshness",
       "019-network-connection-operation-transport-snapshot",
+      "020-ios-xcode-project",
+      "021-ios-xcode-preparations",
+      "022-ios-xcode-builds",
+      "023-ios-xcode-task-promotion",
+      "024-ios-xcode-execution-guards",
+      "025-ios-task-device-checks",
+      "026-ios-task-execution-leases",
+      "027-ios-task-execution-lease-bundle-id",
+      "028-ios-xcode-result-receipts",
+      "029-ios-xcode-output-artifacts",
     ]);
     expect(result.backupPath).toBeTruthy();
     expect(existsSync(result.backupPath!)).toBe(true);
@@ -785,6 +815,16 @@ describe("数据库迁移", () => {
       "017-endpoint-health",
       "018-endpoint-observation-freshness",
       "019-network-connection-operation-transport-snapshot",
+      "020-ios-xcode-project",
+      "021-ios-xcode-preparations",
+      "022-ios-xcode-builds",
+      "023-ios-xcode-task-promotion",
+      "024-ios-xcode-execution-guards",
+      "025-ios-task-device-checks",
+      "026-ios-task-execution-leases",
+      "027-ios-task-execution-lease-bundle-id",
+      "028-ios-xcode-result-receipts",
+      "029-ios-xcode-output-artifacts",
     ]);
     const columnsAfter = (
       db.prepare("PRAGMA table_info(device_endpoints)").all() as Array<{
@@ -1036,6 +1076,16 @@ describe("数据库迁移", () => {
       "017-endpoint-health",
       "018-endpoint-observation-freshness",
       "019-network-connection-operation-transport-snapshot",
+      "020-ios-xcode-project",
+      "021-ios-xcode-preparations",
+      "022-ios-xcode-builds",
+      "023-ios-xcode-task-promotion",
+      "024-ios-xcode-execution-guards",
+      "025-ios-task-device-checks",
+      "026-ios-task-execution-leases",
+      "027-ios-task-execution-lease-bundle-id",
+      "028-ios-xcode-result-receipts",
+      "029-ios-xcode-output-artifacts",
     ]);
 
     const taskVideo = db

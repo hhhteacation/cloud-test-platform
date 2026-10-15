@@ -1,9 +1,9 @@
 import type { ApkExecutionProtocol } from "./apk-protocols.js";
 import type { ExecutionFailure } from "./execution/execution-failures.js";
 
-export type ArtifactKind = "apk" | "video";
+export type ArtifactKind = "apk" | "ipa" | "video" | "ios_app";
 export type TaskStatus =
-  "queued" | "running" | "passed" | "failed" | "cancelled";
+  "awaiting_gates" | "queued" | "running" | "passed" | "failed" | "cancelled";
 export type RunStatus = "queued" | "running" | "passed" | "failed" | "blocked";
 export type CheckStatus = "passed" | "failed" | "blocked";
 export type DevicePlatform = "android" | "ios" | "harmonyos";
@@ -339,6 +339,7 @@ export interface ArtifactView {
   packageName?: string;
   protocol?: ApkExecutionProtocol & { recognized: true; executable: true };
   previewUrl?: string;
+  downloadUrl?: string;
 }
 
 export interface TaskCapabilities {
@@ -368,7 +369,11 @@ export interface TestTaskView {
   id: string;
   platform: DevicePlatform;
   name: string;
+  /** Historical field name; ios_app is a signed directory, never an IPA. */
   apk: ArtifactView;
+  executionMode?: "ipa" | "xcode_project";
+  xcodeBuild?: { preparationId: string; buildId: string; productSha256: string };
+  executionGate?: { code: "IOS_EXECUTION_GATES_PENDING"; message: string };
   asset: ArtifactView;
   videos: TaskVideoView[];
   videoRuns: Record<string, Record<string, VideoRunResultView>>;

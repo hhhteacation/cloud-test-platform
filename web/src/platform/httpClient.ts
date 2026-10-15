@@ -1,3 +1,6 @@
+import type { IosDemoVideoImportCatalog, IosDemoVideoImportRecord, CreateIosDemoVideoImport } from '../features/ios/demoVideoImportTypes'
+import type { CreateIosTaskDeviceCheck, IosTaskDeviceCheck } from '../features/ios/deviceCheckTypes'
+import type { CreateIosXcodeTaskPromotion, CreateIosXcodeBuild, IosXcodeBuild, CreateIosXcodePreparation, IosXcodePreparation, IosXcodeCatalog, IosXcodePreflight, IosXcodePreflightInput } from '../features/ios/xcodeTypes'
 import type {
   Artifact,
   ArtifactKind,
@@ -6,6 +9,7 @@ import type {
   DeviceProfile,
   DeviceEndpoint,
   DeviceDiscoveryCandidate,
+  IosDeviceSession,
   TaskUpdateListener,
   TestPlatformClient,
   TestReport,
@@ -31,9 +35,57 @@ interface ApiErrorBody {
 
 
 export class HttpTestPlatformClient implements TestPlatformClient {
+  getIosDemoVideoImportCatalog() { return this.request<IosDemoVideoImportCatalog>('/ios/demo-video-imports/catalog', { cache: 'no-store' }) }
+  listIosDemoVideoImports() { return this.request<IosDemoVideoImportRecord[]>('/ios/demo-video-imports', { cache: 'no-store' }) }
+  getIosDemoVideoImport(id: string) { return this.request<IosDemoVideoImportRecord>(`/ios/demo-video-imports/${encodeURIComponent(id)}`, { cache: 'no-store' }) }
+  requestIosDemoVideoImport(input: CreateIosDemoVideoImport) {
+    return this.request<IosDemoVideoImportRecord>('/ios/demo-video-imports', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: input.requestId, deviceId: input.deviceId, videoArtifactId: input.videoArtifactId }) })
+  }
   readonly mode = 'real' as const
+  getIosTaskDeviceCheck(taskId: string) {
+    return this.request<IosTaskDeviceCheck | null>(`/ios/xcode/tasks/${encodeURIComponent(taskId)}/device-check`, { cache: 'no-store' })
+  }
+  requestIosTaskDeviceCheck(taskId: string, input: CreateIosTaskDeviceCheck) {
+    return this.request<IosTaskDeviceCheck>(`/ios/xcode/tasks/${encodeURIComponent(taskId)}/device-check`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: input.requestId }),
+    })
+  }
+
 
   constructor(private readonly apiBaseUrl: string) {}
+
+  promoteIosXcodeBuild(preparationId: string, buildId: string, input: CreateIosXcodeTaskPromotion) {
+    return this.request<TestTask>(`/ios/xcode/preparations/${encodeURIComponent(preparationId)}/builds/${encodeURIComponent(buildId)}/task`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+  }
+  requestIosXcodeBuild(preparationId: string, input: CreateIosXcodeBuild) {
+    return this.request<IosXcodeBuild>(`/ios/xcode/preparations/${encodeURIComponent(preparationId)}/builds`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+  }
+  getIosXcodeBuild(preparationId: string, buildId: string) {
+    return this.request<IosXcodeBuild>(`/ios/xcode/preparations/${encodeURIComponent(preparationId)}/builds/${encodeURIComponent(buildId)}`)
+  }
+  cancelIosXcodeBuild(preparationId: string, buildId: string) {
+    return this.request<IosXcodeBuild>(`/ios/xcode/preparations/${encodeURIComponent(preparationId)}/builds/${encodeURIComponent(buildId)}/cancel`, { method: 'POST' })
+  }
+
+  createIosXcodePreparation(input: CreateIosXcodePreparation) {
+    return this.request<IosXcodePreparation>('/ios/xcode/preparations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+  }
+
+  listIosXcodePreparations() { return this.request<IosXcodePreparation[]>('/ios/xcode/preparations') }
+
+  cancelIosXcodePreparation(id: string) {
+    return this.request<IosXcodePreparation>(`/ios/xcode/preparations/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+  }
+
+  getIosXcodeCatalog() {
+    return this.request<IosXcodeCatalog>('/ios/xcode/catalog')
+  }
+
+  preflightIosXcode(input: IosXcodePreflightInput) {
+    return this.request<IosXcodePreflight>('/ios/xcode/preflight', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    })
+  }
 
   private platformQuery(platform?: DevicePlatform) {
     return platform && platform !== 'android' ? `?platform=${platform}` : ''
@@ -117,6 +169,30 @@ export class HttpTestPlatformClient implements TestPlatformClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ serial, platform: platform ?? 'android' }),
     })
+  }
+
+  installIosApp(deviceId: string, artifactId: string) {
+    return this.request<IosDeviceSession>(`/devices/${encodeURIComponent(deviceId)}/ios/app/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ artifactId }),
+    })
+  }
+
+  launchIosApp(deviceId: string, bundleId: string) {
+    return this.request<IosDeviceSession>(`/devices/${encodeURIComponent(deviceId)}/ios/app/launch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bundleId }),
+    })
+  }
+
+  listIosSessions(deviceId: string) {
+    return this.request<IosDeviceSession[]>(`/devices/${encodeURIComponent(deviceId)}/ios/sessions`)
+  }
+
+  iosEvidenceUrl(deviceId: string, sessionId: string, file: 'syslog.txt' | 'screenshot.png' | 'operation.json') {
+    return `${this.apiBaseUrl}/devices/${encodeURIComponent(deviceId)}/ios/sessions/${encodeURIComponent(sessionId)}/${file}`
   }
 
   async uploadArtifact(file: File, kind: ArtifactKind) {

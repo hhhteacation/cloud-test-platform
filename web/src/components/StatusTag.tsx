@@ -2,6 +2,7 @@ import { Tag } from 'antd'
 import type { DeviceRunStatus, TestTaskStatus } from '../types'
 
 const STATUS_LABELS: Record<string, [label: string, color: string]> = {
+  awaiting_gates: ['等待执行门禁（未运行）', 'warning'],
   queued: ['排队中', 'default'],
   running: ['测试中', 'processing'],
   passed: ['通过', 'success'],

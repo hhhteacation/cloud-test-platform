@@ -31,7 +31,6 @@ import {
   createDeviceRefreshCoordinator,
   usePlatformDevices,
 } from "../platform/usePlatformData";
-import { IosDevicesSection } from "./IosDevicesSection";
 import type {
   DeviceConnectionStatus,
   DeviceDiscoveryCandidate,
@@ -134,7 +133,7 @@ interface NetworkEndpointFormValues {
 
 export function DevicesPage() {
   const { devices, loading, error, reload, replaceDevices } =
-    usePlatformDevices();
+    usePlatformDevices(false, "android");
   const [networkForm] = Form.useForm<NetworkEndpointFormValues>();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [discovering, setDiscovering] = useState(false);
@@ -1326,18 +1325,13 @@ export function DevicesPage() {
         </Space>
       ),
     },
-    {
-      key: "ios",
-      label: "iOS 设备",
-      children: <IosDevicesSection />,
-    },
   ];
 
   return (
     <div>
       <div className="page-heading">
         <div>
-          <Typography.Title level={2}>设备管理</Typography.Title>
+          <Typography.Title level={2}>Android 设备</Typography.Title>
           <Typography.Text type="secondary">
             物理设备只保留一份档案，USB 与联网连接作为独立 Endpoint 管理。
           </Typography.Text>

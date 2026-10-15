@@ -1,3 +1,6 @@
+import type { IosDemoVideoImportCatalog, IosDemoVideoImportRecord, CreateIosDemoVideoImport } from '../features/ios/demoVideoImportTypes'
+import type { CreateIosTaskDeviceCheck, IosTaskDeviceCheck } from '../features/ios/deviceCheckTypes'
+import type { CreateIosXcodeTaskPromotion, CreateIosXcodeBuild, IosXcodeBuild, CreateIosXcodePreparation, IosXcodePreparation, IosXcodeCatalog, IosXcodePreflight, IosXcodePreflightInput } from '../features/ios/xcodeTypes'
 import { MockTestRunner } from '../runner/mockRunner'
 import type {
   ApkAsset,
@@ -8,6 +11,7 @@ import type {
   TaskDeletionReceipt,
   VideoAsset,
   DeviceEndpoint,
+  TestTask,
   NetworkConnectionOperation,
   NetworkManagementMode,
 } from '../types'
@@ -17,9 +21,48 @@ import { readTasks, writeTasks } from '../runner/mockStorage'
 import { PlatformApiError } from './errors'
 
 export class MockTestPlatformClient implements TestPlatformClient {
+  async getIosDemoVideoImportCatalog(): Promise<IosDemoVideoImportCatalog> { return { enabled: false, reason: 'IOS_DEMO_IMPORT_HOST_NOT_CONFIGURED', maxBytes: 268435456, targets: [], videos: [] } }
+  async listIosDemoVideoImports(): Promise<IosDemoVideoImportRecord[]> { return [] }
+  async getIosDemoVideoImport(_id: string): Promise<IosDemoVideoImportRecord> { throw new PlatformApiError('演示模式没有真实导入记录', 'MOCK_NO_DEMO_IMPORT', 503) }
+  async requestIosDemoVideoImport(_input: CreateIosDemoVideoImport): Promise<IosDemoVideoImportRecord> { throw new PlatformApiError('演示模式不操作真实 iPhone', 'MOCK_NO_DEMO_IMPORT', 503) }
   readonly mode = 'mock' as const
+  async getIosTaskDeviceCheck(_taskId: string): Promise<IosTaskDeviceCheck | null> { return null }
+  async requestIosTaskDeviceCheck(_taskId: string, _input: CreateIosTaskDeviceCheck): Promise<IosTaskDeviceCheck> {
+    throw new PlatformApiError('演示模式不检查真实 iPhone，也不授予执行权限', 'MOCK_NO_DEVICE_OBSERVATION', 503)
+  }
+
   private readonly runner = new MockTestRunner()
   private readonly artifacts = new Map<string, Artifact>()
+
+  async promoteIosXcodeBuild(_preparationId: string, _buildId: string, _input: CreateIosXcodeTaskPromotion): Promise<TestTask> {
+    throw new Error('Mock 不登记真实工程产物或创建真机任务，请使用真实后端')
+  }
+  async requestIosXcodeBuild(_preparationId: string, _input: CreateIosXcodeBuild): Promise<IosXcodeBuild> {
+    throw new PlatformApiError('演示模式不执行签名构建', 'MOCK_NO_XCODE_EXECUTION', 503)
+  }
+  async getIosXcodeBuild(_preparationId: string, _buildId: string): Promise<IosXcodeBuild> {
+    throw new PlatformApiError('演示模式无真实构建记录', 'MOCK_NO_XCODE_EXECUTION', 503)
+  }
+  async cancelIosXcodeBuild(_preparationId: string, _buildId: string): Promise<IosXcodeBuild> {
+    throw new PlatformApiError('演示模式无真实构建记录', 'MOCK_NO_XCODE_EXECUTION', 503)
+  }
+
+  async createIosXcodePreparation(_input: CreateIosXcodePreparation): Promise<IosXcodePreparation> {
+    throw new Error('Mock 模式不创建真实 iOS 工程准备记录。')
+  }
+  async listIosXcodePreparations(): Promise<IosXcodePreparation[]> { return [] }
+  async cancelIosXcodePreparation(_id: string): Promise<IosXcodePreparation> {
+    throw new Error('Mock 模式不取消真实 iOS 工程准备记录。')
+  }
+
+  async getIosXcodeCatalog(): Promise<IosXcodeCatalog> {
+    return { templates: [], videos: [], devices: [], executionEnabled: false,
+      blockers: [{ code: 'MOCK_NO_XCODE_EXECUTION', message: '演示模式没有真实工程或设备，不支持 Xcode 执行。' }] }
+  }
+
+  async preflightIosXcode(_input: IosXcodePreflightInput): Promise<IosXcodePreflight> {
+    throw new PlatformApiError('演示模式不执行真实工程配置校验', 'MOCK_NO_XCODE_EXECUTION', 503)
+  }
 
   async listDevices() {
     return DEVICES.map((device, index) => {
@@ -135,6 +178,22 @@ export class MockTestPlatformClient implements TestPlatformClient {
     throw new PlatformApiError('Mock 模式不连接真实 ADB，请使用真实后端模式录入设备', 'MOCK_DEVICE_REGISTRATION_UNAVAILABLE', 409)
   }
 
+  async installIosApp(): Promise<import('../types').IosDeviceSession> {
+    throw new PlatformApiError('Mock 模式不连接真实 iOS 设备，请使用真实后端模式', 'MOCK_IOS_UNAVAILABLE', 409)
+  }
+
+  async launchIosApp(): Promise<import('../types').IosDeviceSession> {
+    throw new PlatformApiError('Mock 模式不连接真实 iOS 设备，请使用真实后端模式', 'MOCK_IOS_UNAVAILABLE', 409)
+  }
+
+  async listIosSessions(): Promise<import('../types').IosDeviceSession[]> {
+    return []
+  }
+
+  iosEvidenceUrl(): string {
+    return '#mock-ios-evidence'
+  }
+
   async uploadArtifact(file: File, kind: ArtifactKind) {
     const artifact: Artifact = {
       id: `${kind}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -149,6 +208,7 @@ export class MockTestPlatformClient implements TestPlatformClient {
       previewUrl: kind === 'video' ? URL.createObjectURL(file) : undefined,
       packageName: kind === 'apk' ? 'com.sdktest.platform' : undefined,
     }
+    artifact.downloadUrl = artifact.previewUrl
     this.artifacts.set(artifact.id, artifact)
     return artifact
   }

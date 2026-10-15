@@ -16,6 +16,8 @@ export const TEST_PLAN: CreateTaskInput['testPlan'] = {
 
 export const VIDEO_UPLOAD_CONCURRENCY = 2
 
+export type TargetPlatform = 'android' | 'ios'
+
 export interface CreateTaskFormState {
   apkFile?: File
   videoFiles: readonly File[]
@@ -25,6 +27,7 @@ export interface CreateTaskFormState {
   devicesError?: string
   connectionMode?: TaskConnectionMode
   platformMode?: TestPlatformClient['mode']
+  targetPlatform?: TargetPlatform
 }
 
 export interface CreateTaskSubmissionInput {
@@ -33,6 +36,7 @@ export interface CreateTaskSubmissionInput {
   videoFiles: readonly File[]
   deviceIds: string[]
   connectionMode: TaskConnectionMode
+  targetPlatform?: TargetPlatform
 }
 
 export interface CreateTaskSubmissionHooks {
@@ -45,7 +49,13 @@ export function isDeviceAvailableForMode(
   device: DeviceProfile,
   connectionMode: TaskConnectionMode,
   platformMode: TestPlatformClient['mode'],
+  targetPlatform: TargetPlatform = 'android',
 ) {
+  if (targetPlatform === 'ios') {
+    // iOS runs over usbmux; there is no connection-mode split and the USB
+    // endpoint is maintained by registration, so eligibility is the gate.
+    return device.eligible && device.platform === 'ios'
+  }
   if (!device.eligible) return false
   if (platformMode === 'real' && device.executionMode !== 'adb') return false
   if (platformMode === 'mock' && !device.endpoints) return true
@@ -58,30 +68,33 @@ export function isDeviceAvailableForMode(
 export function getSelectableDevices(
   devices: DeviceProfile[],
   mode: TestPlatformClient['mode'],
+  targetPlatform: TargetPlatform = 'android',
 ) {
   return devices
-    .filter((device) => device.platform === 'android')
+    .filter((device) => device.platform === targetPlatform)
     .map((device) => ({
       ...device,
-      selectable: isDeviceAvailableForMode(device, 'auto', mode),
+      selectable: isDeviceAvailableForMode(device, 'auto', mode, targetPlatform),
     }))
 }
 
 export function getDefaultDeviceIds(
   devices: DeviceProfile[],
   mode: TestPlatformClient['mode'],
+  targetPlatform: TargetPlatform = 'android',
 ) {
   return devices
     .filter((device) => (
-      device.platform === 'android'
+      device.platform === targetPlatform
       && device.eligible
-      && isDeviceAvailableForMode(device, 'auto', mode)
+      && isDeviceAvailableForMode(device, 'auto', mode, targetPlatform)
     ))
     .map((device) => device.id)
 }
 
 export function validateCreateTaskForm(state: CreateTaskFormState): string | undefined {
-  if (!state.apkFile) return '请先选择 APK 测试应用'
+  const targetPlatform = state.targetPlatform ?? 'android'
+  if (!state.apkFile) return targetPlatform === 'ios' ? '请先选择 IPA 测试应用' : '请先选择 APK 测试应用'
   if (!state.videoFiles.length) return '请至少上传一条 MP4 视频素材'
   if (state.videoFiles.length > MAX_TASK_VIDEOS) return `单任务最多允许 ${MAX_TASK_VIDEOS} 条视频`
   if (state.videoFiles.reduce((total, file) => total + file.size, 0) > MAX_TASK_INPUT_VIDEO_BYTES) {
@@ -89,7 +102,13 @@ export function validateCreateTaskForm(state: CreateTaskFormState): string | und
   }
   if (state.devicesLoading) return '设备列表仍在加载，请稍后再试'
   if (state.devicesError) return `设备列表加载失败：${state.devicesError}`
-  if (!state.deviceIds.length) return '请至少选择一台 Android 设备'
+  if (!state.deviceIds.length) return targetPlatform === 'ios' ? '请至少选择一台 iPhone' : '请至少选择一台 Android 设备'
+  if (targetPlatform === 'ios') {
+    const invalid = state.deviceIds
+      .map((deviceId) => state.devices.find((device) => device.id === deviceId))
+      .find((device) => !device || !isDeviceAvailableForMode(device, 'auto', state.platformMode ?? 'real', 'ios'))
+    return invalid ? `${invalid.name} 当前不可用，请刷新设备列表后重新确认` : undefined
+  }
   const connectionMode = state.connectionMode ?? 'auto'
   const platformMode = state.platformMode ?? 'real'
   const unavailable = state.deviceIds
@@ -111,7 +130,9 @@ export async function createTaskWithUploads(
   hooks: CreateTaskSubmissionHooks = {},
 ): Promise<TestTask> {
   hooks.onStep?.(0)
-  const apk: Artifact = await client.uploadArtifact(input.apkFile, 'apk')
+  const targetPlatform = input.targetPlatform ?? 'android'
+  const appKind = targetPlatform === 'ios' ? 'ipa' : 'apk'
+  const apk: Artifact = await client.uploadArtifact(input.apkFile, appKind)
   hooks.onApkUploaded?.(apk)
 
   hooks.onStep?.(1)
@@ -123,12 +144,12 @@ export async function createTaskWithUploads(
 
   hooks.onStep?.(2)
   const task = await client.createTask({
-    platform: 'android',
+    platform: targetPlatform,
     name: input.name,
     apkArtifactId: apk.id,
     videoArtifactIds: videos.map((video) => video.id),
     deviceIds: input.deviceIds,
-    connectionMode: input.connectionMode,
+    connectionMode: targetPlatform === 'ios' ? 'usb' : input.connectionMode,
     testPlan: TEST_PLAN,
   })
 

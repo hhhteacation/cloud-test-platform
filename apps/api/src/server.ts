@@ -1,3 +1,12 @@
+import { acquirePlatformMaintenanceLock, type PlatformMaintenanceLease } from './maintenance/platform-maintenance-lock.js';
+import { loadConfiguredDemoImportHost } from './ios/demo-video-import-host-config.js';
+import path from 'node:path';
+import { IosDeviceFence } from './execution/ios-device-fence.js';
+import { IosPlatformDemoVideoImportService, type IosDemoVideoImportHostOptions } from './ios/platform-demo-video-import.js';
+import { registerIosDemoVideoImportRoutes } from './routes/ios-demo-video-import-routes.js';
+import { IosPlatformBuildService } from "./ios/platform-build.js";
+import { IosSignedBuildService } from "./ios/signed-build.js";
+import { videoStabilizerUnsignedBuildPolicy } from "./ios/templates/video-stabilizer-build-policy.js";
 import multipart from "@fastify/multipart";
 import Fastify from "fastify";
 
@@ -18,11 +27,23 @@ import { MediaIntegrityChecker } from "./media-integrity.js";
 import { BoundedProcessRunner } from "./process.js";
 import { DeviceQueueManager } from "./queue.js";
 import { EndpointResolvingWorker } from "./execution/endpoint-resolving-worker.js";
+import { IosRunWorker } from "./execution/ios-run-worker.js";
+import { PlatformDispatchWorker } from "./execution/platform-dispatch-worker.js";
 import { registerArtifactRoutes } from "./routes/artifact-routes.js";
 import { registerDeviceRoutes } from "./routes/device-routes.js";
 import { registerEvidenceRoutes } from "./routes/evidence-routes.js";
+import { registerIosDeviceRoutes } from "./routes/ios-device-routes.js";
 import { registerSystemRoutes } from "./routes/system-routes.js";
 import { registerTaskDeletionRoute } from "./routes/task-deletion-route.js";
+import { IosPlatformDeviceCheckService } from './ios/platform-device-check.js';
+import { checkIosDeviceReadiness } from './ios/device-readiness.js';
+import { registerIosTaskDeviceCheckRoutes } from './routes/ios-task-device-check-routes.js';
+import { IosXcodePreparationService } from "./ios/xcode-preparations.js";
+import type { IosXcodeRunWorker } from './execution/ios-xcode-run-worker.js';
+import { IosXcodeCatalogService } from "./ios/xcode-catalog.js";
+import { videoStabilizerTemplate } from "./ios/templates/video-stabilizer-v1.js";
+import { registerIosXcodeRoutes } from "./routes/ios-xcode-routes.js";
+import { IosPlatformTaskPromotionService } from './ios/platform-task-promotion.js';
 import { registerTaskRoutes } from "./routes/task-routes.js";
 import { assertRuntimeReady } from "./runtime-preflight.js";
 import { TaskDeletionService } from "./task-deletion.js";
@@ -32,21 +53,51 @@ export interface BuildServerOptions {
   config?: AppConfig;
   /** 仅用于不具备真实 Android/FFmpeg 工具的自动化测试。生产启动不得关闭。 */
   skipPreflight?: boolean;
+  /** Explicit production composition seam; omitted means fail-closed. */
+  iosXcodeRunWorker?: IosXcodeRunWorker;
+  /** Trusted composition override only. Reviewed config is explicit opt-in; schema/recovery must
+   * be explicitly provisioned first. Uses the same configured physical fence. */
+  iosDemoVideoImportHost?: Omit<IosDemoVideoImportHostOptions, 'db' | 'runner' | 'fence' | 'artifactsRoot'>;
 }
 
 /** Composition Root：只负责创建对象、连接 Module、注册路由和生命周期。 */
 export async function buildServer(options: BuildServerOptions = {}) {
   const config = options.config ?? defaultConfig;
+  const maintenance = await acquirePlatformMaintenanceLock(config.databasePath, 'server');
+  let databaseTouched = false;
+  try {
+    return await buildServerWhileOwned(options, config, maintenance, () => { databaseTouched = true; });
+  } catch (error) {
+    // Before DB/operations start it is safe to release. After that, a failed
+    // initialization may have spawned work: retain the blocker for review.
+    if (!databaseTouched) await maintenance.release();
+    throw error;
+  }
+}
+
+async function buildServerWhileOwned(options: BuildServerOptions, config: AppConfig, maintenance: PlatformMaintenanceLease, databaseWillOpen: () => void) {
+  if (options.iosDemoVideoImportHost && config.iosDemoVideoImport) throw new Error('IOS_DEMO_IMPORT_HOST_CONFIG_CONFLICT');
+  const demoImportHost = options.iosDemoVideoImportHost ?? await loadConfiguredDemoImportHost(config);
   const processRunner = new BoundedProcessRunner({
     maxOutputBytes: config.maxProcessOutputBytes,
     killGraceMs: config.processKillGraceMs,
   });
   if (!options.skipPreflight) await assertRuntimeReady(config, processRunner);
 
+  databaseWillOpen();
   const database = new PlatformDatabase({
     databasePath: config.databasePath,
     deviceSerial: config.deviceSerial,
   });
+  let demoVideoImports: IosPlatformDemoVideoImportService | undefined;
+  try {
+    if (demoImportHost) demoVideoImports = new IosPlatformDemoVideoImportService({
+      ...demoImportHost, db: database.db, runner: processRunner,
+      onFailure: (error, importId) => app.log.error({ err: error, importId }, 'iOS 视频导入执行失败'),
+      artifactsRoot: config.artifactsDir,
+      fence: new IosDeviceFence(config.iosXcodeDeviceFenceDir ?? path.join(config.dataDir, 'ios-device-fences')),
+    });
+  } catch (error) { database.close(); throw error; }
   const androidDeviceProvider = new AndroidAdbDeviceProvider(
     config.adbPath,
     (command, args, runOptions) => processRunner.run(command, args, runOptions),
@@ -102,7 +153,19 @@ export async function buildServer(options: BuildServerOptions = {}) {
     adbWorker,
     config.endpointResolutionDeadlineMs,
   );
-  const queue = new DeviceQueueManager(database, endpointResolvingWorker);
+  const iosRunWorker = new IosRunWorker(
+    database,
+    mediaIntegrityChecker,
+    config,
+    processRunner,
+  );
+  const dispatchWorker = new PlatformDispatchWorker(
+    database,
+    endpointResolvingWorker,
+    iosRunWorker,
+    options.iosXcodeRunWorker,
+  );
+  const queue = new DeviceQueueManager(database, dispatchWorker);
   const artifactService = new ArtifactService(database, {
     config,
     processRunner,
@@ -165,6 +228,16 @@ export async function buildServer(options: BuildServerOptions = {}) {
     }),
   });
   registerArtifactRoutes(app, database, artifactService);
+  registerIosDemoVideoImportRoutes(app, demoVideoImports);
+  registerIosDeviceRoutes(app, { database, config, runner: processRunner });
+  const taskDeviceChecks = new IosPlatformDeviceCheckService(database.iosTaskDeviceChecks,
+    (target, signal) => checkIosDeviceReadiness(target, processRunner, signal));
+  registerIosTaskDeviceCheckRoutes(app, taskDeviceChecks);
+  const xcodeCatalog = new IosXcodeCatalogService(config, database, [videoStabilizerTemplate]);
+  const platformBuilds = new IosPlatformBuildService(database.iosXcodeBuilds, database.iosXcodePreparations,
+    config.iosPlatformSignedBuild ? new IosSignedBuildService(config.iosPlatformSignedBuild, videoStabilizerUnsignedBuildPolicy, database.iosXcodePreparations, xcodeCatalog, processRunner) : undefined);
+  const taskPromotions = new IosPlatformTaskPromotionService(database.iosXcodeTaskPromotions, database.iosXcodeBuilds, config.iosPlatformSignedBuild?.buildsRoot);
+  registerIosXcodeRoutes(app, xcodeCatalog, new IosXcodePreparationService(xcodeCatalog, database.iosXcodePreparations, platformBuilds, taskPromotions), platformBuilds, taskPromotions);
   registerTaskRoutes(app, taskService);
   registerTaskDeletionRoute(app, taskDeletionService);
   registerEvidenceRoutes(app, database, config);
@@ -220,6 +293,7 @@ export async function buildServer(options: BuildServerOptions = {}) {
 
   queue.restore();
   app.addHook("onClose", async () => {
+    const importsDrained = demoVideoImports?.close();
     clearInterval(networkReconciliationTimer);
     clearInterval(shadowDiscoveryTimer);
     await trackDevicesWatcher.stop();
@@ -232,7 +306,13 @@ export async function buildServer(options: BuildServerOptions = {}) {
       Math.max(config.processKillGraceMs * 2, 5_000),
     );
     if (!drained) app.log.error("队列在关闭时限内未完全清理，数据库将关闭");
+    const buildsDrained = await platformBuilds.shutdown(Math.max(config.processKillGraceMs * 2, 5_000));
+    if (!buildsDrained) app.log.error("iOS 构建未确认停止，保留阻断记录，禁止自动重跑");
+    const probesDrained = await taskDeviceChecks.close(Math.max(config.processKillGraceMs * 2, 5_000));
+    await importsDrained;
     database.close();
+    if (drained && buildsDrained && probesDrained) await maintenance.release();
+    else app.log.error("未确认后台操作退出，保留平台维护占用，禁止部署或自动接管");
   });
 
   return app;

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "mode": "development",
+  "template": {
+    "id": "video-stabilizer-demo",
+    "version": "manifest-v1-20261012",
+    "registrationSha256": "25ff72c97f695951c2636c1236b610c85391e85d8855933df12192e77732ff22",
+    "bundleId": "com.morphoinc.VideoStabilizerDemoAPO"
+  },
+  "teamId": "REPLACE_WITH_APPROVED_TEAM",
+  "applicationIdentifierPrefix": "REPLACE_WITH_PROFILE_APP_ID_PREFIX",
+  "certificate": {
+    "path": "developer.cer",
+    "sha256": "REPLACE_WITH_REVIEWED_DER_CERTIFICATE_SHA256"
+  },
+  "profile": {
+    "path": "development.mobileprovision",
+    "sha256": "REPLACE_WITH_REVIEWED_PROFILE_SHA256",
+    "uuid": "REPLACE_WITH_REVIEWED_PROFILE_UUID"
+  },
+  "devices": [
+    {
+      "deviceId": "REPLACE_WITH_APPROVED_DEVICE_ID",
+      "udid": "REPLACE_WITH_APPROVED_DEVICE_UDID"
+    }
+  ]
+}

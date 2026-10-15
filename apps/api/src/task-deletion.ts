@@ -426,6 +426,7 @@ export class TaskDeletionService {
   }
 
   private countOtherArtifactReferences(taskId: string, artifactId: string) {
+    if (this.database.db.prepare('SELECT 1 FROM ios_xcode_products WHERE artifact_id = ?').get(artifactId)) return 1
     const row = this.database.db.prepare(`
       SELECT COUNT(*) AS count
       FROM (

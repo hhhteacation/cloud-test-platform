@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises'
 import type { FastifyInstance } from 'fastify'
 
 import { findApkExecutionProtocol, toPublicApkProtocol } from '../apk-protocols.js'
@@ -19,13 +20,14 @@ function artifactResponse(artifact: ArtifactRecord) {
     packageName: artifact.packageName,
     protocol: protocol ? toPublicApkProtocol(protocol) : undefined,
     previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/content` : undefined,
+    downloadUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/download` : undefined,
   }
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, database: PlatformDatabase, artifacts: ArtifactService) {
   app.post<{ Querystring: { kind?: string } }>('/api/artifacts', async (request, reply) => {
     const kind = request.query.kind as ArtifactKind | undefined
-    if (kind !== 'apk' && kind !== 'video') return reply.code(400).send({ code: 'INVALID_ARTIFACT_KIND', message: 'kind 必须是 apk 或 video' })
+    if (kind !== 'apk' && kind !== 'ipa' && kind !== 'video') return reply.code(400).send({ code: 'INVALID_ARTIFACT_KIND', message: 'kind 必须是 apk、ipa 或 video' })
     try {
       const part = await request.file()
       if (!part) return reply.code(400).send({ code: 'FILE_REQUIRED', message: '请选择要上传的文件' })
@@ -47,9 +49,18 @@ export function registerArtifactRoutes(app: FastifyInstance, database: PlatformD
     return artifact ? artifactResponse(artifact) : reply.code(404).send({ code: 'ARTIFACT_NOT_FOUND', message: '文件记录不存在' })
   })
 
-  app.get<{ Params: { id: string } }>('/api/artifacts/:id/content', async (request, reply) => {
-    const artifact = database.getArtifact(request.params.id)
-    if (!artifact || artifact.kind !== 'video') return reply.code(404).send({ code: 'ARTIFACT_NOT_FOUND', message: '视频素材不存在' })
-    return sendVideoFile(request, reply, artifact.storagePath)
-  })
+  for (const [suffix, download] of [['content', false], ['download', true]] as const) {
+    app.get<{ Params: { id: string } }>(`/api/artifacts/:id/${suffix}`, async (request, reply) => {
+      const artifact = database.getArtifact(request.params.id)
+      if (!artifact || artifact.kind !== 'video') return reply.code(404).send({ code: 'ARTIFACT_NOT_FOUND', message: '视频素材不存在' })
+      try {
+        await access(artifact.storagePath)
+      } catch {
+        return reply.code(404).send({ code: 'ARTIFACT_FILE_MISSING', message: '视频素材记录存在，但磁盘文件不存在' })
+      }
+      return sendVideoFile(request, reply, artifact.storagePath, download
+        ? { downloadName: artifact.originalName }
+        : { inlineName: artifact.originalName })
+    })
+  }
 }

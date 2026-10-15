@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "purpose": "approved_ios_development_build",
+  "preparationId": "REPLACE_WITH_EXISTING_IOS_PREPARATION_ID",
+  "specificationSha256": "REPLACE_WITH_REVIEWED_PREPARATION_SPECIFICATION_SHA256",
+  "registrationSha256": "25ff72c97f695951c2636c1236b610c85391e85d8855933df12192e77732ff22",
+  "materialsPolicySha256": "REPLACE_WITH_REVIEWED_MATERIALS_POLICY_FILE_SHA256",
+  "developerDirectory": "/Applications/Xcode.app/Contents/Developer",
+  "keychainPath": "/REPLACE_WITH_PRIVATE_DEDICATED_DIRECTORY/approved.keychain-db",
+  "expiresAt": "REPLACE_WITH_SHORT_LIVED_UTC_EXPIRY_YYYY-MM-DDTHH:mm:ss.sssZ"
+}

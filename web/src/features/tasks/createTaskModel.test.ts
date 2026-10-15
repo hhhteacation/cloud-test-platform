@@ -80,8 +80,10 @@ describe('createTaskModel', () => {
     const steps: number[] = []
     const uploadedVideoNames: string[] = []
     const client: TestPlatformClient = {
-      mode: 'real',
+      getIosDemoVideoImportCatalog: vi.fn(), listIosDemoVideoImports: vi.fn(), getIosDemoVideoImport: vi.fn(), requestIosDemoVideoImport: vi.fn(),
+      mode: 'real', getIosTaskDeviceCheck: vi.fn(), requestIosTaskDeviceCheck: vi.fn(), promoteIosXcodeBuild: vi.fn(), requestIosXcodeBuild: vi.fn(), getIosXcodeBuild: vi.fn(), cancelIosXcodeBuild: vi.fn(), createIosXcodePreparation: vi.fn(), listIosXcodePreparations: vi.fn(), cancelIosXcodePreparation: vi.fn(), getIosXcodeCatalog: vi.fn(), preflightIosXcode: vi.fn(),
       listDevices: vi.fn(), refreshDevices: vi.fn(), discoverDevices: vi.fn(), discoverNetworkDevices: vi.fn(), registerDevice: vi.fn(),
+      installIosApp: vi.fn(), launchIosApp: vi.fn(), listIosSessions: vi.fn(), iosEvidenceUrl: vi.fn(),
       listNetworkObservationDecisions: vi.fn(),
       getManagedObservationAdoptionStatus: vi.fn(),
       recoverNetworkConnection: vi.fn(),

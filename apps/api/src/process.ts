@@ -20,6 +20,8 @@ export interface RunProcessOptions {
   signal?: AbortSignal
   timeoutMs?: number
   maxOutputBytes?: number
+  /** Optional hard stdout limit, including binary file capture; excess terminates the process. */
+  maxStdoutBytes?: number
   killGraceMs?: number
   cwd?: string
   captureStdoutPath?: string
@@ -89,7 +91,11 @@ function writeCapture(capture: WriteStream | undefined, source: Readable, chunk:
   if (!capture || capture.destroyed) return
   if (capture.write(chunk)) return
   source.pause()
-  const resume = () => source.resume()
+  const resume = () => {
+    capture.removeListener('drain', resume)
+    capture.removeListener('close', resume)
+    source.resume()
+  }
   capture.once('drain', resume)
   capture.once('close', resume)
 }
@@ -182,7 +188,14 @@ export function runProcess(
     }
 
     child.stdout.on('data', (chunk: Buffer) => {
+      const previousBytes = stdout.totalBytes
       appendBounded(stdout, chunk, maxOutputBytes)
+      if (options.maxStdoutBytes !== undefined && stdout.totalBytes > options.maxStdoutBytes) {
+        const remaining = Math.max(0, options.maxStdoutBytes - previousBytes)
+        if (remaining > 0) writeCapture(stdoutCapture, child.stdout, chunk.subarray(0, remaining))
+        terminate(new ProcessError(`命令 stdout 超过允许大小 ${options.maxStdoutBytes} 字节：${command}`, command, args))
+        return
+      }
       writeCapture(stdoutCapture, child.stdout, chunk)
     })
     child.stderr.on('data', (chunk: Buffer) => {

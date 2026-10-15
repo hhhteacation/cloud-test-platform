@@ -1,0 +1,55 @@
+--- a/VideoStabilizerDemo/Info.plist
++++ b/VideoStabilizerDemo/Info.plist
+@@ -27,5 +27,16 @@
+ 			</array>
+ 		</dict>
+ 	</dict>
++	<key>CFBundleURLTypes</key>
++	<array>
++		<dict>
++			<key>CFBundleURLName</key>
++			<string>com.morphoinc.VideoStabilizerDemoAPO.manifest</string>
++			<key>CFBundleURLSchemes</key>
++			<array>
++				<string>morpho-stabilizer</string>
++			</array>
++		</dict>
++	</array>
+ </dict>
+ </plist>
+--- a/VideoStabilizerDemo.xcodeproj/project.pbxproj
++++ b/VideoStabilizerDemo.xcodeproj/project.pbxproj
+@@ -7,6 +7,7 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		A11B00012CA2A55A0029F32B /* VSDManifestRunner.m in Sources */ = {isa = PBXBuildFile; fileRef = A11B00022CA2A55A0029F32B /* VSDManifestRunner.m */; };
+ 		7C0B79662DBB76D400E2484F /* VideoPostProcessorSDK.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7C0B79632DBB76D100E2484F /* VideoPostProcessorSDK.framework */; };
+ 		7C0B79672DBB76D400E2484F /* VideoPostProcessorSDK.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 7C0B79632DBB76D100E2484F /* VideoPostProcessorSDK.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+ 		7C7AD9132CA2A55A0029F32B /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 7C7AD9122CA2A55A0029F32B /* AppDelegate.m */; };
+@@ -56,6 +57,8 @@
+ 		F22AF3A2301C771100163910 /* g2_eis_calibration.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = g2_eis_calibration.bin; sourceTree = "<group>"; };
+ 		F22AF3A4301C771900163910 /* morpho_ldc.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = morpho_ldc.bin; sourceTree = "<group>"; };
+ 		F2DC89A42FF3E093005A2EBF /* Bytedance_G2.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = Bytedance_G2.bin; sourceTree = "<group>"; };
++		A11B00022CA2A55A0029F32B /* VSDManifestRunner.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = VSDManifestRunner.m; sourceTree = "<group>"; };
++		A11B00032CA2A55A0029F32B /* VSDManifestRunner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VSDManifestRunner.h; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+ 
+ /* Begin PBXFrameworksBuildPhase section */
+@@ -93,6 +96,8 @@
+ 				7C7AD9152CA2A55A0029F32B /* SceneDelegate.m */,
+ 				7C7AD9172CA2A55A0029F32B /* ViewController.h */,
+ 				7C7AD9182CA2A55A0029F32B /* ViewController.m */,
++				A11B00032CA2A55A0029F32B /* VSDManifestRunner.h */,
++				A11B00022CA2A55A0029F32B /* VSDManifestRunner.m */,
+ 				7C7AD91A2CA2A55A0029F32B /* Main.storyboard */,
+ 				7C7AD91D2CA2A55B0029F32B /* Assets.xcassets */,
+ 				7C7AD91F2CA2A55B0029F32B /* LaunchScreen.storyboard */,
+@@ -190,6 +195,7 @@
+ 				7C7AD9132CA2A55A0029F32B /* AppDelegate.m in Sources */,
+ 				7C7AD9242CA2A55B0029F32B /* main.m in Sources */,
+ 				7C7AD9162CA2A55A0029F32B /* SceneDelegate.m in Sources */,
++				A11B00012CA2A55A0029F32B /* VSDManifestRunner.m in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};

@@ -11,23 +11,25 @@ interface ApkSelectorProps {
   disabled: boolean
   onSelect: NonNullable<UploadProps['beforeUpload']>
   onRemove: () => void
+  targetPlatform?: 'android' | 'ios'
 }
 
-export function ApkSelector({ file, artifact, disabled, onSelect, onRemove }: ApkSelectorProps) {
+export function ApkSelector({ file, artifact, disabled, onSelect, onRemove, targetPlatform = 'android' }: ApkSelectorProps) {
+  const isIos = targetPlatform === 'ios'
   return (
     <div className="apk-selector">
       <div className="apk-selector-action">
         <Upload
-          accept=".apk,application/vnd.android.package-archive"
+          accept={isIos ? '.ipa,application/octet-stream' : '.apk,application/vnd.android.package-archive'}
           maxCount={1}
           showUploadList={false}
           disabled={disabled}
           beforeUpload={onSelect}
         >
-          <Button icon={<UploadOutlined />} disabled={disabled}>选择 APK 文件</Button>
+          <Button icon={<UploadOutlined />} disabled={disabled}>{isIos ? '选择 IPA 文件' : '选择 APK 文件'}</Button>
         </Upload>
         <Typography.Text type="secondary">
-          支持的平台载体 APK 和 Morpho VideoPostProcessor Demo APK
+          {isIos ? '支持已签名的 iOS 测试 IPA（含 UIFileSharingEnabled）' : '支持的平台载体 APK 和 Morpho VideoPostProcessor Demo APK'}
         </Typography.Text>
       </div>
 

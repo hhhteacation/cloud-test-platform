@@ -1,6 +1,8 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import type { DemoImportHostConfigReference } from './ios/demo-video-import-host-config.js'
+import type { SignedBuildOptions } from './ios/signed-build.js'
 import { bundledMediaTools } from './media-tools.js'
 
 export interface AppConfig {
@@ -8,6 +10,14 @@ export interface AppConfig {
   port: number
   rootDir: string
   dataDir: string
+  /** Administrator-owned template snapshots; never accepted from HTTP requests. */
+  iosXcodeTemplatesDir?: string
+  /** Server-owned cross-process iOS device fence directory. */
+  iosXcodeDeviceFenceDir?: string
+  /** Disabled unless explicit administrator-reviewed signing inputs are configured. */
+  iosPlatformSignedBuild?: SignedBuildOptions
+  /** Explicit reviewed file-only Host configuration. Absent means disabled. */
+  iosDemoVideoImport?: DemoImportHostConfigReference
   databasePath: string
   artifactsDir: string
   tasksDir: string
@@ -113,6 +123,39 @@ function absoluteDirectory(env: NodeJS.ProcessEnv, name: string, fallback: strin
   return path.normalize(configured)
 }
 
+function platformSignedBuildOptions(env: NodeJS.ProcessEnv, templatesRoot: string): SignedBuildOptions | undefined {
+  if (!strictBoolean(env, 'IOS_PLATFORM_SIGNED_BUILD_ENABLED', false)) return undefined
+  const required = (name: string) => { const value = env[name]; if (!value) throw new ConfigError(`平台签名构建需要 ${name}`); return value }
+  const absolute = (name: string) => {
+    const value = required(name)
+    if (!path.isAbsolute(value) || path.resolve(value) !== value || value.includes('\\')) throw new ConfigError(`${name} 必须是规范绝对路径`)
+    return value
+  }
+  const relative = (name: string) => {
+    const value = required(name)
+    if (path.isAbsolute(value) || value.includes('\\') || value.split('/').some(part => !part || part === '.' || part === '..')) throw new ConfigError(`${name} 必须是安全相对路径`)
+    return value
+  }
+  const digest = (name: string) => { const value = required(name); if (!/^[a-f0-9]{64}$/.test(value)) throw new ConfigError(`${name} 必须是 SHA-256`); return value }
+  return {
+    templatesRoot, buildsRoot: absolute('IOS_SIGNED_BUILD_OUTPUT_DIR'), developerDirectory: absolute('IOS_SIGNED_BUILD_DEVELOPER_DIR'),
+    materialsRoot: absolute('IOS_SIGNING_MATERIALS_DIR'), scratchRoot: absolute('IOS_SIGNING_CHECK_SCRATCH_DIR'),
+    materialsPolicyRelativePath: relative('IOS_SIGNING_POLICY_RELATIVE_PATH'), reviewedMaterialsPolicySha256: digest('IOS_SIGNING_POLICY_SHA256'),
+    approvalRelativePath: relative('IOS_SIGNED_BUILD_APPROVAL_RELATIVE_PATH'), reviewedApprovalSha256: digest('IOS_SIGNED_BUILD_APPROVAL_SHA256'),
+  }
+}
+
+function demoImportHostReference(env: NodeJS.ProcessEnv): DemoImportHostConfigReference | undefined {
+  if (!strictBoolean(env, 'IOS_DEMO_IMPORT_ENABLED', false)) return undefined
+  const file = env.IOS_DEMO_IMPORT_HOST_CONFIG_PATH
+  const sha256 = env.IOS_DEMO_IMPORT_HOST_CONFIG_SHA256
+  if (!file || !path.isAbsolute(file) || path.resolve(file) !== file || /[\\\x00-\x1f\x7f]/.test(file)
+    || !sha256 || !/^[a-f0-9]{64}$/.test(sha256)) {
+    throw new ConfigError('IOS_DEMO_IMPORT_HOST_CONFIG_INVALID')
+  }
+  return Object.freeze({ path: file, sha256 })
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const androidSdk = env.ANDROID_SDK_ROOT ?? path.join(env.HOME ?? '', 'Library/Android/sdk')
   const dataDir = absoluteDataDir(env)
@@ -120,6 +163,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const maxLogcatBytes = positiveInteger(env, 'MAX_LOGCAT_BYTES', 256 * 1024 * 1024)
 
   return {
+    iosDemoVideoImport: demoImportHostReference(env),
+    iosPlatformSignedBuild: platformSignedBuildOptions(env, absoluteDirectory(env, 'IOS_XCODE_TEMPLATES_DIR', path.join(dataDir, 'ios-templates'))),
     host: loopbackHost(env),
     port: positiveInteger(env, 'API_PORT', 3000),
     rootDir: projectRoot,
@@ -150,6 +195,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pollIntervalMs: positiveInteger(env, 'POLL_INTERVAL_MS', 1000),
     managedObservationAdoptionEnabled: strictBoolean(env, 'MANAGED_OBSERVATION_ADOPTION_ENABLED', false),
     managedObservationAdoptionDeviceIds: csvValues(env, 'MANAGED_OBSERVATION_ADOPTION_DEVICE_IDS'),
+    iosXcodeTemplatesDir: absoluteDirectory(env, 'IOS_XCODE_TEMPLATES_DIR', path.join(dataDir, 'ios-templates')),
+    iosXcodeDeviceFenceDir: absoluteDirectory(env, 'IOS_XCODE_DEVICE_FENCE_DIR', path.join(dataDir, 'ios-device-fences')),
     morphoDataPackAssetsDir: absoluteDirectory(
       env,
       'MORPHO_DATA_PACK_ASSETS_DIR',

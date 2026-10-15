@@ -1,3 +1,10 @@
+import { iosXcodeOutputArtifactsMigration } from './029-ios-xcode-output-artifacts.js'
+import { iosXcodeResultReceiptsMigration } from './028-ios-xcode-result-receipts.js'
+import { iosTaskDeviceChecksMigration } from './025-ios-task-device-checks.js'
+import { iosTaskExecutionLeasesMigration } from './026-ios-task-execution-leases.js'
+import { iosTaskExecutionLeaseBundleIdMigration } from './027-ios-task-execution-lease-bundle-id.js'
+import { iosXcodeTaskPromotionMigration } from './023-ios-xcode-task-promotion.js'
+import { iosXcodeExecutionGuardsMigration } from './024-ios-xcode-execution-guards.js'
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -37,6 +44,9 @@ import { endpointObservationFreshnessColumns } from "./018-endpoint-observation-
 import {
   networkConnectionOperationTransportSnapshotColumns,
 } from "./019-network-connection-operation-transport-snapshot.js";
+import { iosXcodeProjectMigration } from "./020-ios-xcode-project.js";
+import { iosXcodeBuildsMigration } from "./022-ios-xcode-builds.js";
+import { iosXcodePreparationsMigration } from "./021-ios-xcode-preparations.js";
 
 export interface DatabaseMigration {
   id: string;
@@ -232,6 +242,29 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
         Object.entries(networkConnectionOperationTransportSnapshotColumns),
       ),
   },
+  {
+    id: "020-ios-xcode-project",
+    definition: iosXcodeProjectMigration,
+    up: (db) => db.exec(iosXcodeProjectMigration),
+  },
+  {
+    id: "021-ios-xcode-preparations",
+    definition: iosXcodePreparationsMigration,
+    up: (db) => db.exec(iosXcodePreparationsMigration),
+  },
+
+  {
+    id: "022-ios-xcode-builds",
+    definition: iosXcodeBuildsMigration,
+    up: (db) => db.exec(iosXcodeBuildsMigration),
+  },
+  { id: '023-ios-xcode-task-promotion', definition: iosXcodeTaskPromotionMigration, up: db => db.exec(iosXcodeTaskPromotionMigration) },
+  { id: '024-ios-xcode-execution-guards', definition: iosXcodeExecutionGuardsMigration, up: db => db.exec(iosXcodeExecutionGuardsMigration) },
+  { id: '025-ios-task-device-checks', definition: iosTaskDeviceChecksMigration, up: db => db.exec(iosTaskDeviceChecksMigration) },
+  { id: '026-ios-task-execution-leases', definition: iosTaskExecutionLeasesMigration, up: db => db.exec(iosTaskExecutionLeasesMigration) },
+  { id: '027-ios-task-execution-lease-bundle-id', definition: iosTaskExecutionLeaseBundleIdMigration, up: db => db.exec(iosTaskExecutionLeaseBundleIdMigration) },
+  { id: '028-ios-xcode-result-receipts', definition: iosXcodeResultReceiptsMigration, up: db => db.exec(iosXcodeResultReceiptsMigration) },
+  { id: '029-ios-xcode-output-artifacts', definition: iosXcodeOutputArtifactsMigration, up: db => db.exec(iosXcodeOutputArtifactsMigration) },
 ];
 
 export function migrationChecksum(migration: DatabaseMigration) {

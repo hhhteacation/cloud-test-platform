@@ -1,3 +1,8 @@
+import { IosXcodeResultStore, type IosXcodeResultStoreOptions } from './database/stores/ios-xcode-result-store.js'
+import { IosTaskDeviceCheckStore } from './database/stores/ios-task-device-check-store.js'
+import { IosTaskExecutionLeaseStore } from './database/stores/ios-task-execution-lease-store.js'
+import { IosXcodeTaskPromotionStore } from './database/stores/ios-xcode-task-promotion-store.js'
+import { IosXcodeBuildStore } from './database/stores/ios-xcode-build-store.js'
 import { DatabaseSync } from 'node:sqlite'
 
 import { config, databasePath } from './config.js'
@@ -20,6 +25,7 @@ import {
   type RecordPassiveDeviceConnectionHealthInput,
 } from './database/stores/device-connection-state-store.js'
 import { NetworkConnectionOperationStore } from './database/stores/network-connection-operation-store.js'
+import { IosXcodePreparationStore } from './database/stores/ios-xcode-preparation-store.js'
 import { TaskStore } from './database/stores/task-store.js'
 import { VideoExecutionStore } from './database/stores/video-execution-store.js'
 import type { ArtifactRecord, CheckResult, MediaIntegrityResult } from './types.js'
@@ -42,6 +48,8 @@ export interface PlatformDatabaseOptions {
   seedDevice?: boolean
   markInterruptedTasks?: boolean
   deviceSerial?: string
+  /** Explicit operator authority/storage only; no default registry, no queue activation. */
+  iosXcodeResults?: IosXcodeResultStoreOptions & { outputArtifacts: NonNullable<IosXcodeResultStoreOptions['outputArtifacts']> }
 }
 
 /**
@@ -57,16 +65,31 @@ export class PlatformDatabase {
   readonly deviceConnectionStates: DeviceConnectionStateStore
   readonly deviceRuns: DeviceRunStore
   readonly audit: AuditStore
+  private readonly configuredIosXcodeResults?: IosXcodeResultStore
   readonly videoExecutions: VideoExecutionStore
+  readonly iosTaskDeviceChecks: IosTaskDeviceCheckStore
+  readonly iosTaskExecutionLeases: IosTaskExecutionLeaseStore
+  readonly iosXcodeTaskPromotions: IosXcodeTaskPromotionStore
+  readonly iosXcodeBuilds: IosXcodeBuildStore
+  readonly iosXcodePreparations: IosXcodePreparationStore
   readonly tasks: TaskStore
   readonly networkConnectionOperations: NetworkConnectionOperationStore
 
   constructor(options: PlatformDatabaseOptions = {}) {
+    if (options.iosXcodeResults && (typeof options.iosXcodeResults.environmentFor !== 'function'
+      || typeof options.iosXcodeResults.outputArtifacts?.persist !== 'function'
+      || typeof options.iosXcodeResults.outputArtifacts?.verify !== 'function')) {
+      throw new Error('IOS_XCODE_RESULT_SERVICE_CONFIGURATION_INVALID')
+    }
     const resolvedDatabasePath = options.databasePath ?? databasePath
     this.db = new DatabaseSync(resolvedDatabasePath)
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
     runDatabaseMigrations(this.db, resolvedDatabasePath)
 
+    this.iosTaskDeviceChecks = new IosTaskDeviceCheckStore(this.db)
+    this.iosTaskExecutionLeases = new IosTaskExecutionLeaseStore(this.db)
+    this.iosXcodeBuilds = new IosXcodeBuildStore(this.db)
+    this.iosXcodePreparations = new IosXcodePreparationStore(this.db)
     this.artifacts = new ArtifactStore(this.db)
     this.connectionEvents = new ConnectionEventStore(this.db)
     this.devices = new DeviceStore(this.db)
@@ -75,6 +98,9 @@ export class PlatformDatabase {
     this.audit = new AuditStore(this.db)
     this.deviceRuns = new DeviceRunStore(this.db, this.audit)
     this.videoExecutions = new VideoExecutionStore(this.db)
+    if (options.iosXcodeResults) {
+      this.configuredIosXcodeResults = new IosXcodeResultStore(this.db, this.iosTaskExecutionLeases, this.videoExecutions, options.iosXcodeResults)
+    }
     this.tasks = new TaskStore(
       this.db, this.artifacts, this.deviceRuns, this.audit, this.videoExecutions,
       {
@@ -83,6 +109,7 @@ export class PlatformDatabase {
         maxTotalVideoBytes: config.maxTaskInputVideoBytes,
       },
     )
+    this.iosXcodeTaskPromotions = new IosXcodeTaskPromotionStore(this.db, this.artifacts, this.tasks, this.videoExecutions)
     this.networkConnectionOperations = new NetworkConnectionOperationStore(this.db)
     this.networkConnectionOperations.markInterrupted()
     for (const operation of this.deviceConnectionStates.markInterrupted()) {
@@ -104,10 +131,17 @@ export class PlatformDatabase {
     if (options.markInterruptedTasks !== false) markInterruptedTasks(this.db)
   }
 
+  /** Never silently constructs an authority from task/Demo data. */
+  get iosXcodeResults(): IosXcodeResultStore {
+    if (!this.configuredIosXcodeResults) throw new Error('IOS_XCODE_RESULT_SERVICE_NOT_CONFIGURED')
+    return this.configuredIosXcodeResults
+  }
+
   close() { this.db.close() }
 
   insertArtifact(input: Omit<ArtifactRecord, 'id' | 'createdAt'>) { return this.artifacts.insert(input) }
   getArtifact(id: string) { return this.artifacts.get(id) }
+  listVideoArtifacts() { return this.artifacts.listVideos() }
   listArtifactStoragePaths() { return this.artifacts.listStoragePaths() }
 
   listDevices() { return this.devices.list() }

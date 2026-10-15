@@ -11,10 +11,10 @@ export function getTaskCapabilities(status: TestTaskStatus): TaskCapabilities {
     ? '任务正在执行，请先取消任务'
     : status === 'queued'
       ? '任务正在排队，请先取消任务'
-      : '草稿任务暂不支持删除'
+      : status === 'awaiting_gates' ? '任务等待执行门禁，请先取消任务' : '草稿任务暂不支持删除'
 
   return {
-    canCancel: status === 'queued' || status === 'running',
+    canCancel: status === 'awaiting_gates' || status === 'queued' || status === 'running',
     canDelete: false,
     deleteBlockedReason,
   }

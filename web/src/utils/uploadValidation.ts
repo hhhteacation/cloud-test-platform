@@ -3,7 +3,7 @@ export const MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024 * 1024
 export const MAX_TASK_VIDEOS = 10
 export const MAX_TASK_INPUT_VIDEO_BYTES = 10 * 1024 * 1024 * 1024
 
-export type UploadArtifactKind = 'apk' | 'video'
+export type UploadArtifactKind = 'apk' | 'ipa' | 'video'
 
 export interface UploadFileLike {
   name: string
@@ -19,12 +19,15 @@ export function validateUploadFile(
   kind: UploadArtifactKind,
 ): string | undefined {
   if (!file.size) {
-    return kind === 'apk' ? '不能选择空的 APK 文件' : '不能上传空 MP4'
+    return kind === 'video' ? '不能上传空 MP4' : `不能选择空的 ${kind === 'ipa' ? 'IPA' : 'APK'} 文件`
   }
 
   const lowerName = file.name.toLowerCase()
   if (kind === 'apk' && !lowerName.endsWith('.apk')) {
     return '仅支持 APK 安装包'
+  }
+  if (kind === 'ipa' && !lowerName.endsWith('.ipa')) {
+    return '仅支持 IPA 安装包'
   }
 
   if (
@@ -35,8 +38,8 @@ export function validateUploadFile(
     return '仅支持 MP4 视频素材'
   }
 
-  if (kind === 'apk' && file.size > MAX_APK_SIZE_BYTES) {
-    return 'APK 文件不能超过 1 GB'
+  if (kind !== 'video' && file.size > MAX_APK_SIZE_BYTES) {
+    return `${kind === 'ipa' ? 'IPA' : 'APK'} 文件不能超过 1 GB`
   }
 
   if (kind === 'video' && file.size > MAX_VIDEO_SIZE_BYTES) {

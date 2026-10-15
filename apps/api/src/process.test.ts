@@ -27,6 +27,34 @@ describe('runProcess', () => {
     expect(result.stderrBytes).toBe(100)
   })
 
+  it('可选 stdout 硬限制终止进程，并限制落盘大小而不是仅截断内存', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'cloud-test-process-limit-'))
+    temporaryDirectories.push(directory)
+    const stdoutPath = path.join(directory, 'stdout.bin')
+    await expect(runProcess(process.execPath, ['-e', "process.stdout.write('x'.repeat(131072)); setInterval(() => {}, 1000)"], {
+      maxStdoutBytes: 16,
+      maxOutputBytes: 16,
+      timeoutMs: 2000,
+      killGraceMs: 10,
+      captureStdoutPath: stdoutPath,
+    })).rejects.toMatchObject({
+      name: 'ProcessError',
+      message: expect.stringContaining('stdout 超过允许大小'),
+      result: expect.objectContaining({ stdoutBytes: expect.any(Number) }),
+    })
+    expect((await readFile(stdoutPath)).length).toBeLessThanOrEqual(16)
+  })
+
+  it('stdout 正好达到硬限制时保留二进制数据并正常退出', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'cloud-test-process-binary-'))
+    temporaryDirectories.push(directory)
+    const stdoutPath = path.join(directory, 'stdout.bin')
+    await expect(runProcess(process.execPath, ['-e', 'process.stdout.write(Buffer.from([0, 255, 128, 10]))'], {
+      maxStdoutBytes: 4, captureStdoutPath: stdoutPath,
+    })).resolves.toMatchObject({ code: 0, stdoutBytes: 4 })
+    expect(await readFile(stdoutPath)).toEqual(Buffer.from([0, 255, 128, 10]))
+  })
+
   it('在内存截断时仍把完整 stdout/stderr 写入 Evidence 文件', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'cloud-test-process-evidence-'))
     temporaryDirectories.push(directory)

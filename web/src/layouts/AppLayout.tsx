@@ -8,51 +8,32 @@ import {
   CloudServerOutlined,
   ExclamationCircleFilled,
   FileSearchOutlined,
-  FolderOpenOutlined,
   LoadingOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  MobileOutlined,
   SettingOutlined,
-  UnorderedListOutlined,
 } from '@ant-design/icons'
-import { Avatar, Breadcrumb, Button, Drawer, Dropdown, Grid, Layout, Menu, Space, Tag, Typography } from 'antd'
+import { Avatar, Breadcrumb, Button, Drawer, Grid, Layout, Menu, Space, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 
+import { NAVIGATION, navigationContext } from '../navigation/platformNavigation'
 import { platformRuntime } from '../platform/client'
 import { createServiceHealthMonitor, SERVICE_HEALTH_LABELS, type ServiceHealth } from './serviceHealth'
 
 const { Header, Sider, Content } = Layout
 
-type NavigationKey = 'overview' | 'tasks' | 'devices'
-
-const taskRoutes = ['/tasks', '/create', '/execution', '/reports']
-
-function getSelectedNavigation(pathname: string): NavigationKey {
-  if (taskRoutes.some((route) => pathname.startsWith(route))) return 'tasks'
-  if (pathname.startsWith('/devices')) return 'devices'
-  return 'overview'
-}
-
-function getBreadcrumbTitle(selectedNavigation: NavigationKey, pathname: string) {
-  if (pathname.startsWith('/platform/ios')) return 'iOS 兼容测试'
-  if (pathname.startsWith('/platform/harmonyos')) return 'HarmonyOS 兼容测试'
-  if (selectedNavigation === 'devices') return '设备管理'
-  if (selectedNavigation === 'tasks') return '测试任务'
-  return '运行概览'
-}
-
 export function AppLayout() {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState<boolean>()
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false)
   const screens = Grid.useBreakpoint()
   const location = useLocation()
   const navigate = useNavigate()
-  const selectedNavigation = getSelectedNavigation(location.pathname)
-  const pageTitle = getBreadcrumbTitle(selectedNavigation, location.pathname)
+  const context = navigationContext(location.pathname)
+  const pageTitle = context.breadcrumbs.join(' / ')
   const isMobile = screens.lg === false
-  const effectiveCollapsed = !isMobile && (collapsed || screens.xl === false)
+  const effectiveCollapsed = !isMobile && (collapsed ?? screens.xl === false)
 
   useEffect(() => {
     setMobileNavigationOpen(false)
@@ -68,8 +49,7 @@ export function AppLayout() {
       {!isMobile && (
         <Sider width={236} collapsedWidth={80} collapsed={effectiveCollapsed} theme="light" className="app-sider">
           <Brand collapsed={effectiveCollapsed} />
-          <PlatformSwitcher collapsed={effectiveCollapsed} pathname={location.pathname} onNavigate={navigate} />
-          <SideNavigation selectedNavigation={selectedNavigation} onNavigate={navigate} />
+          <SideNavigation pathname={location.pathname} onNavigate={navigate} />
           <SiderFooter collapsed={effectiveCollapsed} onNavigate={navigate} />
         </Sider>
       )}
@@ -81,7 +61,7 @@ export function AppLayout() {
             className="navigation-trigger"
             aria-label={isMobile ? '打开主导航' : effectiveCollapsed ? '展开侧边栏' : '收起侧边栏'}
             icon={isMobile || effectiveCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => isMobile ? setMobileNavigationOpen(true) : setCollapsed((current) => !current)}
+            onClick={() => isMobile ? setMobileNavigationOpen(true) : setCollapsed(!effectiveCollapsed)}
           />
           {isMobile && <Brand collapsed={false} compact />}
           <TopContext title={pageTitle} />
@@ -89,7 +69,7 @@ export function AppLayout() {
         </Header>
 
         <Content className="main-content">
-          <Breadcrumb items={[{ title: 'SDK 兼容测试平台' }, { title: pageTitle }]} />
+          <Breadcrumb items={[{ title: 'SDK 兼容测试平台' }, ...context.breadcrumbs.map((title) => ({ title }))]} />
           <Outlet />
         </Content>
       </Layout>
@@ -105,8 +85,7 @@ export function AppLayout() {
       >
         <div className="mobile-nav-content">
           <Brand collapsed={false} />
-          <PlatformSwitcher collapsed={false} pathname={location.pathname} onNavigate={navigateFromMobile} />
-          <SideNavigation selectedNavigation={selectedNavigation} onNavigate={navigateFromMobile} />
+          <SideNavigation pathname={location.pathname} onNavigate={navigateFromMobile} />
           <SiderFooter collapsed={false} onNavigate={navigateFromMobile} />
         </div>
       </Drawer>
@@ -123,56 +102,37 @@ function Brand({ collapsed, compact = false }: { collapsed: boolean; compact?: b
   )
 }
 
-function PlatformSwitcher({ collapsed, pathname, onNavigate }: { collapsed: boolean; pathname: string; onNavigate: (path: string) => void }) {
-  if (collapsed) return null
-  const current = pathname.startsWith('/platform/ios')
-    ? 'iOS 兼容测试'
-    : pathname.startsWith('/platform/harmonyos')
-      ? 'HarmonyOS 兼容测试'
-      : 'Android 兼容测试'
-
-  return (
-    <Dropdown
-      trigger={['click']}
-      menu={{
-        items: [
-          { key: 'android', icon: <AndroidOutlined />, label: <Space>Android 兼容测试<Tag color="success">可用</Tag></Space>, onClick: () => onNavigate('/tasks') },
-          { key: 'ios', icon: <AppleOutlined />, label: <Space>iOS 兼容测试<Tag color="success">接入中</Tag></Space>, onClick: () => onNavigate('/platform/ios') },
-          { key: 'harmonyos', icon: <MobileOutlined />, label: <Space>HarmonyOS 兼容测试<Tag>规划中</Tag></Space>, onClick: () => onNavigate('/platform/harmonyos') },
-        ],
-      }}
-    >
-      <button type="button" className="project-switcher">
-        <FolderOpenOutlined />
-        <span>{current}</span>
-        <span className="chevron" aria-hidden="true">⌄</span>
-      </button>
-    </Dropdown>
-  )
-}
-
-function SideNavigation({ selectedNavigation, onNavigate }: { selectedNavigation: NavigationKey; onNavigate: (path: string) => void }) {
-  const menuItems = [
-    { key: 'overview', icon: <BarChartOutlined />, label: '运行概览', onClick: () => onNavigate('/') },
-    { key: 'tasks', icon: <UnorderedListOutlined />, label: '测试任务', onClick: () => onNavigate('/tasks') },
-    { key: 'devices', icon: <CloudServerOutlined />, label: '设备管理', onClick: () => onNavigate('/devices') },
-    { key: 'reports', icon: <FileSearchOutlined />, label: '测试报告', onClick: () => onNavigate('/tasks') },
-    { key: 'settings', icon: <SettingOutlined />, label: '项目设置', onClick: () => onNavigate('/settings') },
-  ]
-  return <Menu mode="inline" selectedKeys={[selectedNavigation]} items={menuItems} />
+function SideNavigation({ pathname, onNavigate }: { pathname: string; onNavigate: (path: string) => void }) {
+  const context = navigationContext(pathname)
+  const [openKeys, setOpenKeys] = useState<string[]>(context.openKey ? [context.openKey] : [])
+  useEffect(() => {
+    if (context.openKey) setOpenKeys((current) => current.includes(context.openKey!) ? current : [...current, context.openKey!])
+  }, [context.openKey])
+  const icons: Record<string, ReactNode> = {
+    '/': <BarChartOutlined />, android: <AndroidOutlined />, ios: <AppleOutlined />,
+    resources: <AppstoreOutlined />, devices: <CloudServerOutlined />,
+    '/reports': <FileSearchOutlined />, '/settings': <SettingOutlined />,
+  }
+  const items = NAVIGATION.map((item) => ({
+    key: item.key, label: item.label, icon: icons[item.key],
+    ...('children' in item ? { children: item.children.map((child) => ({ ...child })) } : {}),
+  }))
+  return <Menu aria-label="平台主导航" mode="inline" selectedKeys={context.selectedKey ? [context.selectedKey] : []}
+    openKeys={openKeys} onOpenChange={setOpenKeys} items={items}
+    onClick={({ key }) => { if (key.startsWith('/')) onNavigate(key) }} />
 }
 
 function SiderFooter({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: (path: string) => void }) {
   return (
     <div className="sider-bottom">
       {!collapsed && <div className="help-card"><span>EXECUTION GUIDE</span><strong>兼容测试执行指南</strong></div>}
-      <Button type="primary" block={!collapsed} icon={<AppstoreOutlined />} onClick={() => onNavigate('/tasks')}>{!collapsed && '全部功能'}</Button>
+      <Button type="primary" block={!collapsed} icon={<AppstoreOutlined />} onClick={() => onNavigate('/')}>{!collapsed && '返回工作台'}</Button>
     </div>
   )
 }
 
 function TopContext({ title }: { title: string }) {
-  return <div className="top-context"><span>ANDROID LAB</span><b aria-hidden="true">/</b><strong>{title}</strong></div>
+  return <div className="top-context"><span>COMPATIBILITY LAB</span><b aria-hidden="true">/</b><strong>{title}</strong></div>
 }
 
 function useServiceHealth(): ServiceHealth {

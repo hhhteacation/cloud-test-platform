@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -10,6 +10,7 @@ import type { MultipartFile } from '@fastify/multipart'
 import { findApkExecutionProtocol } from './apk-protocols.js'
 import { config as defaultConfig, type AppConfig } from './config.js'
 import { PlatformDatabase } from './database.js'
+import { ProcessError } from './process.js'
 import { BoundedProcessRunner, type ProcessRunner } from './process.js'
 import { assertDiskSpace, InsufficientDiskSpaceError } from './storage-health.js'
 import type { ArtifactKind } from './types.js'
@@ -94,13 +95,22 @@ export class ArtifactService {
   }
 
   async reportOrphans() {
-    const knownDirectories = new Set(this.database.listArtifactStoragePaths().map((storagePath) => path.dirname(path.resolve(storagePath))))
+    // Uploads may use a configured alias (/var on macOS), while generated
+    // outputs use canonical paths. Compare physical directories, not aliases.
+    const knownDirectories = new Set(await Promise.all(this.database.listArtifactStoragePaths().map(async (storagePath) => {
+      const directory = path.dirname(path.resolve(storagePath))
+      try { return await realpath(directory) } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        return directory
+      }
+    })))
     await mkdir(this.config.artifactsDir, { recursive: true })
+    const canonicalRoot = await realpath(this.config.artifactsDir)
     const entries = await readdir(this.config.artifactsDir, { withFileTypes: true })
     return entries
       .filter((entry) => entry.isDirectory() && entry.name.startsWith('store-'))
       .map((entry) => path.join(this.config.artifactsDir, entry.name))
-      .filter((directory) => !knownDirectories.has(path.resolve(directory)))
+      .filter((directory) => !knownDirectories.has(path.join(canonicalRoot, path.basename(directory))))
   }
 
   private async persistUpload(part: MultipartFile, kind: ArtifactKind) {
@@ -111,7 +121,7 @@ export class ArtifactService {
     const storageKey = `store-${randomUUID()}`
     const temporaryPath = path.join(this.config.quarantineDir, storageKey)
     const finalDirectory = path.join(this.config.artifactsDir, storageKey)
-    const maxBytes = kind === 'apk' ? this.config.maxApkBytes : this.config.maxVideoBytes
+    const maxBytes = kind === 'video' ? this.config.maxVideoBytes : this.config.maxApkBytes
 
     try {
       await pipeline(part.file, new ByteLimitTransform(maxBytes), createWriteStream(temporaryPath, { flags: 'wx' }))
@@ -123,13 +133,18 @@ export class ArtifactService {
       if (kind === 'apk' && !lowerName.endsWith('.apk')) {
         throw new ArtifactValidationError('仅支持 APK 安装包', 'INVALID_APK_EXTENSION')
       }
+      if (kind === 'ipa' && !lowerName.endsWith('.ipa')) {
+        throw new ArtifactValidationError('仅支持 IPA 安装包', 'INVALID_IPA_EXTENSION')
+      }
       if (kind === 'video' && !lowerName.endsWith('.mp4') && part.mimetype !== 'video/mp4') {
         throw new ArtifactValidationError('仅支持 MP4 视频', 'INVALID_VIDEO_FORMAT')
       }
 
-      const packageName = kind === 'apk' ? await this.validateApk(temporaryPath) : undefined
+      const packageName = kind === 'apk' ? await this.validateApk(temporaryPath)
+        : kind === 'ipa' ? await this.readIpaBundleId(temporaryPath)
+        : undefined
       const sha256 = await sha256File(temporaryPath)
-      const finalName = kind === 'apk' ? 'test.apk' : 'input.mp4'
+      const finalName = kind === 'apk' ? 'test.apk' : kind === 'ipa' ? 'app.ipa' : 'input.mp4'
       const finalPath = path.join(finalDirectory, finalName)
       await mkdir(finalDirectory, { recursive: false })
       await rename(temporaryPath, finalPath)
@@ -138,7 +153,10 @@ export class ArtifactService {
         return this.database.insertArtifact({
           kind,
           originalName: path.basename(part.filename),
-          mimeType: kind === 'apk' ? 'application/vnd.android.package-archive' : 'video/mp4',
+          mimeType: kind === 'apk'
+            ? 'application/vnd.android.package-archive'
+            : kind === 'ipa' ? 'application/octet-stream'
+            : 'video/mp4',
           storagePath: finalPath,
           sizeBytes: fileStat.size,
           sha256,
@@ -175,5 +193,71 @@ export class ArtifactService {
       )
     }
     return packageName
+  }
+
+  /** Read only one root app's metadata. Never interpolate archive paths/members into a shell. */
+  private async readIpaBundleId(ipaPath: string) {
+    const maxMetadataBytes = 1024 * 1024
+    let listResult
+    try {
+      listResult = await this.processRunner.run('unzip', ['-Z', '-1', ipaPath], {
+        timeoutMs: 30_000,
+        maxOutputBytes: maxMetadataBytes,
+        maxStdoutBytes: maxMetadataBytes,
+      })
+    } catch (error) {
+      throw new ArtifactValidationError(
+        `无法读取 IPA：${error instanceof Error ? error.message : String(error)}`,
+        'INVALID_IPA',
+      )
+    }
+    if (listResult.code !== 0 || listResult.stdoutTruncated) {
+      throw new ArtifactValidationError('IPA 文件列表读取失败或被截断，不能确认主应用', 'INVALID_IPA')
+    }
+    const entries = listResult.stdout.split('\n').filter((entry) => /^Payload\/[^/]+\.app\/Info\.plist$/.test(entry))
+    if (entries.length !== 1) {
+      throw new ArtifactValidationError('IPA 必须包含唯一的 Payload/*.app/Info.plist（不允许重复或多个主应用）', 'INVALID_IPA')
+    }
+    const entry = entries[0]
+    // unzip interprets member arguments as patterns even without a shell. Fail closed
+    // rather than matching a different member or concatenating multiple plist files.
+    if (/[\x00-\x1f\x7f*?\[\]\\]/.test(entry)) {
+      throw new ArtifactValidationError('IPA 主应用路径包含控制字符或 ZIP 通配符，不支持安全解析', 'INVALID_IPA')
+    }
+
+    let metadataDirectory: string | undefined
+    try {
+      metadataDirectory = await mkdtemp(path.join(this.config.quarantineDir, 'ipa-metadata-'))
+      const plistPath = path.join(metadataDirectory, 'Info.plist')
+      const extraction = await this.processRunner.run('unzip', ['-p', ipaPath, entry], {
+        timeoutMs: 30_000,
+        maxOutputBytes: maxMetadataBytes,
+        maxStdoutBytes: maxMetadataBytes,
+        captureStdoutPath: plistPath,
+      })
+      if (extraction.code !== 0 || extraction.stdoutTruncated) {
+        throw new ArtifactValidationError('IPA 主应用 Info.plist 读取失败或超过大小限制', 'INVALID_IPA')
+      }
+      // Keep the original bytes: binary plists cannot round-trip through UTF-8 stdout.
+      const plistResult = await this.processRunner.run('plutil', [
+        '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', '--', plistPath,
+      ], { timeoutMs: 30_000, maxOutputBytes: 1024, maxStdoutBytes: 1024 })
+      if (plistResult.code !== 0 || plistResult.stdoutTruncated) {
+        throw new ArtifactValidationError('IPA 的 Bundle ID 读取失败或被截断', 'INVALID_IPA')
+      }
+      const bundleId = plistResult.stdout.trim()
+      if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(bundleId)) {
+        throw new ArtifactValidationError(`IPA 的 CFBundleIdentifier 不合法：${bundleId || '(空)'}`, 'INVALID_IPA')
+      }
+      return bundleId
+    } catch (error) {
+      if (error instanceof ArtifactValidationError) throw error
+      const detail = error instanceof ProcessError
+        ? `${error.message}；stderr=${error.result?.stderr.trim().slice(0, 200) || '(空)'}`
+        : error instanceof Error ? error.message : String(error)
+      throw new ArtifactValidationError(`无法解析 IPA 的 Bundle ID：${detail}`, 'INVALID_IPA')
+    } finally {
+      if (metadataDirectory) await rm(metadataDirectory, { recursive: true, force: true })
+    }
   }
 }

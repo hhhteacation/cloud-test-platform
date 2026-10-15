@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import path from 'node:path'
+import { videoContentDisposition } from './video-filenames.js'
 
 import type { FastifyReply, FastifyRequest } from 'fastify'
 
@@ -8,14 +8,15 @@ export async function sendVideoFile(
   request: FastifyRequest,
   reply: FastifyReply,
   filePath: string,
-  options: { downloadName?: string } = {},
+  options: { downloadName?: string; inlineName?: string } = {},
 ) {
   const fileStat = await stat(filePath)
   const range = request.headers.range
   reply.header('Accept-Ranges', 'bytes')
   reply.header('Content-Type', 'video/mp4')
-  if (options.downloadName) {
-    reply.header('Content-Disposition', `attachment; filename="${path.basename(options.downloadName)}"`)
+  const filename = options.downloadName ?? options.inlineName
+  if (filename) {
+    reply.header('Content-Disposition', videoContentDisposition(options.downloadName ? 'attachment' : 'inline', filename))
   }
 
   if (!range) {

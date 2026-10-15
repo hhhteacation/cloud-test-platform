@@ -3,6 +3,7 @@ import { Button, message, Popconfirm, Space, Tooltip } from 'antd'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { runPath } from '../../navigation/platformNavigation'
 import { platformClient } from '../../platform/client'
 import { ensureTaskCapabilities } from './taskCapabilities'
 import type { TestTask } from '../../types'
@@ -60,7 +61,8 @@ export function TaskActions({ task, onDeleted }: TaskActionsProps) {
       <Button
         type="link"
         icon={<EyeOutlined />}
-        onClick={() => navigate(isTerminal ? `/reports/${task.id}` : `/execution/${task.id}`)}
+        disabled={!isTerminal && !runPath(task)}
+        onClick={() => { const path = isTerminal ? `/reports/${encodeURIComponent(task.id)}` : runPath(task); if (path) navigate(path) }}
       >
         {isTerminal ? '查看报告' : '查看执行'}
       </Button>
@@ -70,7 +72,7 @@ export function TaskActions({ task, onDeleted }: TaskActionsProps) {
           description={(
             <div>
               <div>将删除该任务的报告、运行记录、日志、截图和输出视频。</div>
-              <div>仍被其他任务使用的 APK 和 MP4 不会删除。删除后无法恢复。</div>
+              <div>仍被其他任务使用的应用安装包和 MP4 不会删除。删除后无法恢复。</div>
             </div>
           )}
           okText="永久删除"

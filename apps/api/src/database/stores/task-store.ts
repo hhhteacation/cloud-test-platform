@@ -62,7 +62,7 @@ export class TaskStore {
 
   create(input: {
     name: string
-    platform?: 'android'
+    platform?: 'android' | 'ios'
     apkArtifactId: string
     videoArtifactId?: string
     videoArtifactIds?: readonly string[]
@@ -70,9 +70,16 @@ export class TaskStore {
     timeoutSeconds: number
     connectionMode?: TaskConnectionMode
   }) {
+    const platform = input.platform ?? 'android'
     const apk = this.artifacts.get(input.apkArtifactId)
-    if (!apk || apk.kind !== 'apk') throw new TaskStoreError('APK_REQUIRED', '请选择有效的 APK Artifact')
-    const videos = this.resolveVideos(input)
+    const expectedKind = platform === 'ios' ? 'ipa' : 'apk'
+    if (!apk || apk.kind !== expectedKind) {
+      throw new TaskStoreError(
+        'APK_REQUIRED',
+        platform === 'ios' ? '请选择有效的 IPA Artifact' : '请选择有效的 APK Artifact',
+      )
+    }
+    const videos = this.resolveInputVideos(input)
 
     const taskId = `task-${randomUUID()}`
     const createdAt = now()
@@ -100,7 +107,7 @@ export class TaskStore {
           progress, timeout_seconds, connection_mode, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)
       `).run(
-        taskId, input.platform ?? 'android', input.name, apk.id,
+        taskId, platform, input.name, apk.id,
         videos[0].id, input.timeoutSeconds, input.connectionMode ?? 'auto', createdAt, createdAt,
       )
       const deviceRuns = input.deviceIds.map((deviceId) => ({ id: `run-${randomUUID()}`, deviceId }))
@@ -236,7 +243,11 @@ export class TaskStore {
       videoRuns[result.taskVideoId][result.deviceId] = view
     }
 
+    const promotion = this.db.prepare('SELECT preparation_id, build_id, product_sha256 FROM ios_xcode_task_promotions WHERE task_id = ?').get(taskId) as Row | undefined
     return {
+      ...(asString(task.platform) === 'ios' ? { executionMode: asString(task.execution_mode) as 'ipa' | 'xcode_project' } : {}),
+      ...(promotion ? { xcodeBuild: { preparationId: asString(promotion.preparation_id), buildId: asString(promotion.build_id), productSha256: asString(promotion.product_sha256) } } : {}),
+      ...(task.status === 'awaiting_gates' ? { executionGate: { code: 'IOS_EXECUTION_GATES_PENDING' as const, message: '工程正式任务已登记；可发起设备前置检查；执行授权、协议验证与受控运行器仍待接通，未排队、未安装、未测试。' } } : {}),
       id: asString(task.id), platform: (asString(task.platform) || 'android') as DevicePlatform,
       name: asString(task.name), apk: this.artifactView(apk), asset: videos[0].asset,
       videos, videoRuns,
@@ -271,7 +282,7 @@ export class TaskStore {
     this.db.prepare(`
       UPDATE tasks SET status = 'cancelled', failure_code = 'TASK_CANCELLED',
       failure_message = '用户取消任务', updated_at = ?
-      WHERE id = ? AND status IN ('queued', 'running')
+      WHERE id = ? AND status IN ('awaiting_gates', 'queued', 'running')
     `).run(timestamp, taskId)
     this.runs.cancelForTask(taskId, timestamp)
     this.videoExecutions.cancelForTask(taskId, timestamp)
@@ -279,7 +290,7 @@ export class TaskStore {
 
   recompute(taskId: string) {
     const task = this.db.prepare('SELECT status FROM tasks WHERE id = ?').get(taskId) as Row | undefined
-    if (!task || asString(task.status) === 'cancelled') return
+    if (!task || ['cancelled', 'awaiting_gates'].includes(asString(task.status))) return
     const rows = this.runs.listRows(taskId)
     if (!rows.length) return
     const statuses = rows.map((run) => asString(run.status) as RunStatus)
@@ -300,7 +311,8 @@ export class TaskStore {
     )
   }
 
-  private resolveVideos(input: { videoArtifactId?: string; videoArtifactIds?: readonly string[] }) {
+  /** Shared input policy, including content uniqueness and configured byte limits. */
+  resolveInputVideos(input: { videoArtifactId?: string; videoArtifactIds?: readonly string[] }) {
     const ids = input.videoArtifactIds?.length
       ? [...input.videoArtifactIds]
       : input.videoArtifactId ? [input.videoArtifactId] : []
@@ -360,6 +372,7 @@ export class TaskStore {
       sizeBytes: artifact.sizeBytes, mimeType: artifact.mimeType, sha256: artifact.sha256,
       packageName: artifact.packageName, protocol: protocol ? toPublicApkProtocol(protocol) : undefined,
       previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/content` : undefined,
+      downloadUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/download` : undefined,
     }
   }
 }

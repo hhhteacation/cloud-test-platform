@@ -83,11 +83,13 @@ export function MultiVideoComparison({ report, devices }: { report: TestReport; 
           </div>
 
           <div className="video-comparison-grid">
-            <VideoPanel title="原视频" side="left" src={selectedVideo.asset.previewUrl} />
+            <VideoPanel title="原视频" side="left" src={selectedVideo.asset.previewUrl} filename={selectedVideo.asset.name} downloadUrl={selectedVideo.asset.downloadUrl ?? selectedVideo.asset.previewUrl} />
             <VideoPanel
               title="输出视频"
               side="right"
               src={output?.previewUrl}
+              filename={output?.name}
+              downloadUrl={output?.downloadUrl}
               empty={result ? outputUnavailableMessage(result) : '当前设备尚无这条视频的执行结果'}
             />
           </div>
@@ -157,12 +159,15 @@ export function MultiVideoComparison({ report, devices }: { report: TestReport; 
   )
 }
 
-function VideoPanel({ title, side, src, empty }: { title: string; side: 'left' | 'right'; src?: string; empty?: string }) {
+function VideoPanel({ title, side, src, empty, filename, downloadUrl }: { title: string; side: 'left' | 'right'; src?: string; empty?: string; filename?: string; downloadUrl?: string }) {
   return (
     <div className={`video-comparison-panel ${side}`}>
       <div className="video-comparison-title">
         <Typography.Text strong>{title}</Typography.Text>
-        <Tag>{side === 'left' ? '输入' : '处理结果'}</Tag>
+        <Space>
+          <Tag>{side === 'left' ? '输入' : '处理结果'}</Tag>
+          {downloadUrl && <Button size="small" href={downloadUrl} download={filename} title={filename}>{side === 'left' ? '下载原视频' : '下载输出视频'}</Button>}
+        </Space>
       </div>
       {src
         ? <video controls preload="metadata" src={src} />

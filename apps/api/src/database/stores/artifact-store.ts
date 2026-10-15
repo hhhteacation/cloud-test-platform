@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 
+import { outputVideoFileName } from '../../video-filenames.js'
 import { mapArtifactRow, mapOutputRow } from '../mappers.js'
 import type { ArtifactRecord, TestOutput } from '../../types.js'
 import { asString, now, type Row } from './shared.js'
@@ -29,8 +30,17 @@ export class ArtifactStore {
     return row ? mapArtifactRow(row) : undefined
   }
 
+  listVideos(): ArtifactRecord[] {
+    return (this.db.prepare("SELECT * FROM artifacts WHERE kind = 'video' ORDER BY created_at DESC, id ASC").all() as Row[]).map(mapArtifactRow)
+  }
+
   listStoragePaths() {
-    return (this.db.prepare('SELECT storage_path FROM artifacts').all() as Row[]).map((row) => asString(row.storage_path))
+    return (this.db.prepare(`
+      SELECT storage_path FROM artifacts
+      UNION SELECT storage_path FROM task_outputs
+      UNION SELECT output_storage_path AS storage_path FROM ios_xcode_result_receipts
+        WHERE output_storage_path IS NOT NULL
+    `).all() as Row[]).map((row) => asString(row.storage_path))
   }
 
   /** Compatibility output writer for the legacy DeviceRun scope. */
@@ -99,24 +109,51 @@ export class ArtifactStore {
     return this.getOutput(id)!
   }
 
+  // Resolve names for historical output.mp4 rows as well as newly collected outputs.
+  // Join through the result's TaskVideo, not the task's first video, for multi-video runs.
+  private outputSelect = `
+    SELECT output.*, device.manufacturer AS download_manufacturer,
+      device.model AS download_model,
+      COALESCE(source.original_name, legacy_source.original_name) AS download_original_name
+    FROM task_outputs AS output
+    LEFT JOIN device_runs AS run ON run.id = output.device_run_id
+    LEFT JOIN devices AS device ON device.id = run.device_id
+    LEFT JOIN video_run_results AS result ON result.id = output.video_run_result_id
+    LEFT JOIN task_videos AS video ON video.id = result.task_video_id
+    LEFT JOIN artifacts AS source ON source.id = video.artifact_id
+    LEFT JOIN tasks AS task ON task.id = output.task_id
+    LEFT JOIN artifacts AS legacy_source ON legacy_source.id = task.video_artifact_id
+  `
+
+  private withDownloadName(row: Row): Row {
+    return {
+      ...row,
+      name: row.name === 'output.mp4'
+        ? outputVideoFileName(
+          asString(row.download_manufacturer ?? ''), asString(row.download_model ?? ''),
+          asString(row.download_original_name ?? 'input.mp4'),
+        )
+        : row.name,
+    }
+  }
+
   getOutput(id: string) {
-    const row = this.db.prepare('SELECT * FROM task_outputs WHERE id = ?').get(id) as Row | undefined
+    const row = this.getOutputRecord(id)
     return row ? mapOutputRow(row) : undefined
   }
 
   getOutputRecord(id: string) {
-    return this.db.prepare('SELECT * FROM task_outputs WHERE id = ?').get(id) as Row | undefined
+    const row = this.db.prepare(`${this.outputSelect} WHERE output.id = ?`).get(id) as Row | undefined
+    return row ? this.withDownloadName(row) : undefined
   }
 
   listOutputsForRun(runId: string): TestOutput[] {
-    return (this.db.prepare('SELECT * FROM task_outputs WHERE device_run_id = ? ORDER BY created_at').all(runId) as Row[]).map(mapOutputRow)
+    return (this.db.prepare(`${this.outputSelect} WHERE output.device_run_id = ? ORDER BY output.created_at`).all(runId) as Row[])
+      .map((row) => mapOutputRow(this.withDownloadName(row)))
   }
 
   listOutputsForVideoResult(videoRunResultId: string): TestOutput[] {
-    return (this.db.prepare(`
-      SELECT * FROM task_outputs
-      WHERE video_run_result_id = ?
-      ORDER BY created_at
-    `).all(videoRunResultId) as Row[]).map(mapOutputRow)
+    return (this.db.prepare(`${this.outputSelect} WHERE output.video_run_result_id = ? ORDER BY output.created_at`).all(videoRunResultId) as Row[])
+      .map((row) => mapOutputRow(this.withDownloadName(row)))
   }
 }

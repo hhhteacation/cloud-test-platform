@@ -18,6 +18,7 @@ interface DeviceMatrixSelectorProps {
   realMode: boolean
   onChange: (ids: string[]) => void
   note?: ReactNode
+  targetPlatform?: 'android' | 'ios'
 }
 
 const statusLabels: Record<DeviceConnectionStatus, string> = {
@@ -29,12 +30,13 @@ function endpointStatus(device: SelectableDevice, kind: 'usb' | 'network'): Devi
   return device.endpoints[kind]?.status ?? 'unknown'
 }
 
-function canUse(device: SelectableDevice, mode: TaskConnectionMode, realMode: boolean) {
-  return isDeviceAvailableForMode(device, mode, realMode ? 'real' : 'mock')
+function canUse(device: SelectableDevice, mode: TaskConnectionMode, realMode: boolean, targetPlatform: 'android' | 'ios' = 'android') {
+  return isDeviceAvailableForMode(device, mode, realMode ? 'real' : 'mock', targetPlatform)
 }
 
-function disabledReason(device: SelectableDevice, mode: TaskConnectionMode, realMode: boolean) {
-  if (canUse(device, mode, realMode)) return undefined
+function disabledReason(device: SelectableDevice, mode: TaskConnectionMode, realMode: boolean, targetPlatform: 'android' | 'ios' = 'android') {
+  if (canUse(device, mode, realMode, targetPlatform)) return undefined
+  if (targetPlatform === 'ios') return device.unavailableReason ?? '该 iPhone 当前不可用'
   if (realMode && device.executionMode !== 'adb') return '该设备不是 Android ADB 真机'
   if (!device.eligible) return device.unavailableReason ?? '该设备当前不可调度'
   const usb = endpointStatus(device, 'usb')
@@ -52,7 +54,7 @@ function connectionTag(device: SelectableDevice, kind: 'usb' | 'network', label:
   return <Tag color={color}>{label} · {statusLabel}</Tag>
 }
 
-export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loading, disabled, realMode, onChange, note }: DeviceMatrixSelectorProps) {
+export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loading, disabled, realMode, onChange, note, targetPlatform = 'android' }: DeviceMatrixSelectorProps) {
   const [brand, setBrand] = useState<string>()
   const [osVersion, setOsVersion] = useState<string>()
   const [apiLevel, setApiLevel] = useState<string>()
@@ -69,7 +71,7 @@ export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loa
   const visibleDevices = useMemo(() => devices.filter((device) => {
     const usbOnline = endpointStatus(device, 'usb') === 'online'
     const networkOnline = endpointStatus(device, 'network') === 'online'
-    const available = canUse(device, connectionMode, realMode)
+    const available = canUse(device, connectionMode, realMode, targetPlatform)
     const status = device.connectionStatus ?? 'unknown'
     const matchesConnection = connectionFilter === 'all'
       || connectionFilter === 'usb' && usbOnline
@@ -87,12 +89,12 @@ export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loa
   }), [apiLevel, brand, connectionFilter, connectionMode, devices, osVersion, realMode, search, statusFilter])
 
   const updateSelection = (values: string[]) => onChange(values)
-  const availableCount = devices.filter((device) => canUse(device, connectionMode, realMode)).length
-  const selectedConflicts = devices.filter((device) => selectedIds.includes(device.id) && !canUse(device, connectionMode, realMode))
+  const availableCount = devices.filter((device) => canUse(device, connectionMode, realMode, targetPlatform)).length
+  const selectedConflicts = devices.filter((device) => selectedIds.includes(device.id) && !canUse(device, connectionMode, realMode, targetPlatform))
 
   return (
     <Card
-      title="选择 Android 真机"
+      title={targetPlatform === 'ios' ? '选择 iPhone 真机' : '选择 Android 真机'}
       extra={<Typography.Text type="secondary">{selectedIds.length} 台已选</Typography.Text>}
       loading={loading}
       className="form-card device-matrix-card"
@@ -112,8 +114,8 @@ export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loa
       <Checkbox.Group value={selectedIds} onChange={(values) => updateSelection(values as string[])} disabled={disabled} style={{ width: '100%' }}>
         <div className="device-card-grid">
           {visibleDevices.map((device) => {
-            const selectable = canUse(device, connectionMode, realMode)
-            const reason = disabledReason(device, connectionMode, realMode)
+            const selectable = canUse(device, connectionMode, realMode, targetPlatform)
+            const reason = disabledReason(device, connectionMode, realMode, targetPlatform)
             const queueLabel = device.queueStatus === 'running' ? '执行中' : device.queueStatus === 'queued' ? '排队中' : '空闲'
             return (
               <Tooltip key={device.id} title={reason} placement="top">
@@ -152,7 +154,7 @@ export function DeviceMatrixSelector({ devices, selectedIds, connectionMode, loa
         />
       )}
       {!loading && !visibleDevices.length && <Alert type="info" showIcon message="没有符合筛选条件的设备" />}
-      {!loading && !availableCount && <Alert className="device-connection-alert" type="warning" showIcon message="没有可选择的 Android 真机" description="请到设备管理页面录入 USB 设备或连接联网 ADB Endpoint。" />}
+      {!loading && !availableCount && <Alert className="device-connection-alert" type="warning" showIcon message={targetPlatform === 'ios' ? '没有可选择的 iPhone' : '没有可选择的 Android 真机'} description={targetPlatform === 'ios' ? '请到设备管理页面的「iOS 设备」Tab 扫描并录入 iPhone。' : '请到设备管理页面录入 USB 设备或连接联网 ADB Endpoint。'} />}
       <Divider />
       <Typography.Text type="secondary">{note ?? '同一 APK 和 MP4 会发送到所有选中设备；同一物理设备的任务会按队列顺序执行。'}</Typography.Text>
     </Card>

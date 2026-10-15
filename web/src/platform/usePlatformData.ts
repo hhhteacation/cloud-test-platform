@@ -51,7 +51,7 @@ export function usePlatformTasks(pollActive = false) {
   return { tasks, loading, error, reload }
 }
 
-export function usePlatformDevices(pollActive = false) {
+export function usePlatformDevices(pollActive = false, platform?: import('../types').DevicePlatform) {
   const [devices, setDevices] = useState<DeviceProfile[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
@@ -59,13 +59,13 @@ export function usePlatformDevices(pollActive = false) {
   const reload = useCallback(async () => {
     try {
       setError(undefined)
-      setDevices(await platformClient.listDevices())
+      setDevices(await platformClient.listDevices(platform))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '设备加载失败')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [platform])
 
   const replaceDevices = useCallback((nextDevices: DeviceProfile[]) => {
     setDevices(nextDevices)

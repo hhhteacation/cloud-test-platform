@@ -40,6 +40,8 @@ function getExecutionTitle(status: TestTask['status']) {
   if (status === 'passed') return '测试完成'
   if (status === 'failed') return '测试失败'
   if (status === 'cancelled') return '已取消'
+  if (status === 'awaiting_gates') return '等待执行门禁（未运行）'
+  if (status === 'draft') return '尚未提交执行'
   if (status === 'queued') return '等待执行'
   return '正在执行'
 }
@@ -47,5 +49,6 @@ function getExecutionTitle(status: TestTask['status']) {
 function getProgressStatus(status: TestTask['status']) {
   if (status === 'failed') return 'exception' as const
   if (status === 'passed') return 'success' as const
+  if (status === 'awaiting_gates' || status === 'draft') return 'normal' as const
   return 'active' as const
 }

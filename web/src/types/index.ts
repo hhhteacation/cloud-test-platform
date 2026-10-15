@@ -1,11 +1,14 @@
+import type { IosDemoVideoImportCatalog, IosDemoVideoImportRecord, CreateIosDemoVideoImport } from '../features/ios/demoVideoImportTypes'
+import type { CreateIosTaskDeviceCheck, IosTaskDeviceCheck } from '../features/ios/deviceCheckTypes'
+import type { CreateIosXcodeTaskPromotion, CreateIosXcodeBuild, IosXcodeBuild, CreateIosXcodePreparation, IosXcodePreparation, IosXcodeCatalog, IosXcodePreflight, IosXcodePreflightInput } from '../features/ios/xcodeTypes'
 export type TestTaskStatus =
-  "draft" | "queued" | "running" | "passed" | "failed" | "cancelled";
+  "draft" | "awaiting_gates" | "queued" | "running" | "passed" | "failed" | "cancelled";
 
 export type DeviceRunStatus =
   "queued" | "running" | "passed" | "failed" | "blocked";
 
 export type CheckStatus = "passed" | "failed" | "blocked";
-export type ArtifactKind = "apk" | "video";
+export type ArtifactKind = "apk" | "ipa" | "video" | "ios_app";
 export type DevicePlatform = "android" | "ios" | "harmonyos";
 export type DeviceConnectionStatus =
   "online" | "offline" | "unauthorized" | "unknown";
@@ -290,6 +293,7 @@ export interface Artifact {
   packageName?: string;
   protocol?: ApkExecutionProtocol;
   previewUrl?: string;
+  downloadUrl?: string;
 }
 
 export type VideoAsset = Artifact & {
@@ -325,6 +329,28 @@ export interface DeviceProfile {
   unavailableReason?: string;
   queueStatus?: DeviceQueueStatus;
   networkConnection?: NetworkConnectionStateSummary;
+}
+
+/** iOS 设备维护会话（M2：install/launch 的证据记录） */
+export interface IosDeviceSession {
+  sessionId: string;
+  operation: "install" | "launch" | "unknown";
+  status: "succeeded" | "failed" | "corrupted";
+  deviceId?: string;
+  bundleId?: string;
+  pid?: number;
+  artifactId?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  failureCode?: string;
+  syslogLines?: number;
+  syslogTruncated?: boolean;
+  screenshotCaptured?: boolean;
+  output?: string;
+  launchOutput?: string;
+  syslogFailure?: string;
+  screenshotFailure?: string;
+  [key: string]: unknown;
 }
 
 export interface DeviceDiscoveryCandidate {
@@ -478,6 +504,9 @@ export interface TestTask {
   name: string;
   /** 兼容旧的浏览器 Mock 任务，因此 APK 允许为空。 */
   apk?: Artifact;
+  executionMode?: "ipa" | "xcode_project";
+  xcodeBuild?: { preparationId: string; buildId: string; productSha256: string };
+  executionGate?: { code: "IOS_EXECUTION_GATES_PENDING"; message: string };
   asset: Artifact;
   videos?: Array<{
     id: string;
@@ -507,7 +536,7 @@ export interface TestReport extends TestTask {
 /** 真实 HTTP API 创建任务时只传已经上传完成的文件 ID。 */
 export interface CreateTaskInput {
   name: string;
-  platform: "android";
+  platform: DevicePlatform;
   apkArtifactId: string;
   /** Legacy single-video field accepted by older clients. */
   videoArtifactId?: string;
@@ -548,7 +577,22 @@ export interface TestRunner {
 }
 
 export interface TestPlatformClient {
+  getIosDemoVideoImportCatalog(): Promise<IosDemoVideoImportCatalog>;
+  listIosDemoVideoImports(): Promise<IosDemoVideoImportRecord[]>;
+  getIosDemoVideoImport(id: string): Promise<IosDemoVideoImportRecord>;
+  requestIosDemoVideoImport(input: CreateIosDemoVideoImport): Promise<IosDemoVideoImportRecord>;
+  getIosTaskDeviceCheck(taskId: string): Promise<IosTaskDeviceCheck | null>;
+  requestIosTaskDeviceCheck(taskId: string, input: CreateIosTaskDeviceCheck): Promise<IosTaskDeviceCheck>;
   readonly mode: "mock" | "real";
+  promoteIosXcodeBuild(preparationId: string, buildId: string, input: CreateIosXcodeTaskPromotion): Promise<TestTask>;
+  requestIosXcodeBuild(preparationId: string, input: CreateIosXcodeBuild): Promise<IosXcodeBuild>;
+  getIosXcodeBuild(preparationId: string, buildId: string): Promise<IosXcodeBuild>;
+  cancelIosXcodeBuild(preparationId: string, buildId: string): Promise<IosXcodeBuild>;
+  createIosXcodePreparation(input: CreateIosXcodePreparation): Promise<IosXcodePreparation>;
+  listIosXcodePreparations(): Promise<IosXcodePreparation[]>;
+  cancelIosXcodePreparation(id: string): Promise<IosXcodePreparation>;
+  getIosXcodeCatalog(): Promise<IosXcodeCatalog>;
+  preflightIosXcode(input: IosXcodePreflightInput): Promise<IosXcodePreflight>;
   listDevices(platform?: DevicePlatform): Promise<DeviceProfile[]>;
   refreshDevices(platform?: DevicePlatform): Promise<DeviceProfile[]>;
   discoverDevices(platform?: DevicePlatform): Promise<DeviceDiscoveryCandidate[]>;
@@ -582,6 +626,14 @@ export interface TestPlatformClient {
     operationId: string,
   ): Promise<NetworkConnectionOperation>;
   registerDevice(serial: string, platform?: DevicePlatform): Promise<DeviceProfile>;
+  installIosApp(deviceId: string, artifactId: string): Promise<IosDeviceSession>;
+  launchIosApp(deviceId: string, bundleId: string): Promise<IosDeviceSession>;
+  listIosSessions(deviceId: string): Promise<IosDeviceSession[]>;
+  iosEvidenceUrl(
+    deviceId: string,
+    sessionId: string,
+    file: "syslog.txt" | "screenshot.png" | "operation.json",
+  ): string;
   uploadArtifact(file: File, kind: ArtifactKind): Promise<Artifact>;
   createTask(input: CreateTaskInput): Promise<TestTask>;
   listTasks(): Promise<TestTask[]>;

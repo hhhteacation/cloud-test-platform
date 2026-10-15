@@ -29,7 +29,7 @@ function outputUnavailableMessage(run: DeviceRunResult) {
   if (run.failureCode === 'OUTPUT_PLAYBACK_FAILED') return '输出文件存在，但视频播放验证失败。'
   if (run.failureCode === 'TASK_CANCELLED') return '任务已取消，没有可用输出视频。'
   if (run.status === 'failed' || run.status === 'blocked') return run.failureMessage ?? '设备执行失败，未收集到输出视频。'
-  return '当前设备运行没有收集到 output.mp4。'
+  return '当前设备运行没有收集到输出视频。'
 }
 
 export function DeviceRunDetailDrawer({ open, run, device, protocolName, protocol, videoEntries, onClose }: DeviceRunDetailDrawerProps) {
@@ -122,7 +122,7 @@ export function DeviceRunDetailDrawer({ open, run, device, protocolName, protoco
             <Descriptions.Item label="文件大小">{formatBytes(output.sizeBytes)}</Descriptions.Item>
             <Descriptions.Item label="SHA-256"><Typography.Text code copyable ellipsis>{output.sha256}</Typography.Text></Descriptions.Item>
           </Descriptions>
-          <Button type="primary" icon={<DownloadOutlined />} href={output.downloadUrl}>下载 output.mp4</Button>
+          <Button type="primary" icon={<DownloadOutlined />} href={output.downloadUrl} download={output.name}>下载输出视频</Button>
         </div>
       ) : <Alert className="drawer-section" type={run.status === 'failed' ? 'error' : 'info'} showIcon message="输出视频不可用" description={outputUnavailableMessage(run)} />}
 

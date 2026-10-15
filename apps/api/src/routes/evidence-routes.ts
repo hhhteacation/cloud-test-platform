@@ -116,7 +116,7 @@ export function registerEvidenceRoutes(app: FastifyInstance, database: PlatformD
       const filePath = String(output.storage_path)
       try {
         await access(filePath)
-        return sendVideoFile(request, reply, filePath, download ? { downloadName: String(output.name) } : {})
+        return sendVideoFile(request, reply, filePath, download ? { downloadName: String(output.name) } : { inlineName: String(output.name) })
       } catch { return reply.code(404).send({ code: 'OUTPUT_FILE_MISSING', message: '输出视频记录存在，但磁盘文件不存在' }) }
     })
   }

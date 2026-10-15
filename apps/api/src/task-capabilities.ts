@@ -8,11 +8,11 @@ export function getTaskCapabilities(status: TaskStatus): TaskCapabilities {
   }
 
   return {
-    canCancel: status === 'queued' || status === 'running',
+    canCancel: status === 'awaiting_gates' || status === 'queued' || status === 'running',
     canDelete: false,
     deleteBlockedReason: status === 'running'
       ? '任务正在执行，请先取消任务'
-      : '任务正在排队，请先取消任务',
+      : status === 'awaiting_gates' ? '任务等待执行门禁，请先取消任务' : '任务正在排队，请先取消任务',
   }
 }
 

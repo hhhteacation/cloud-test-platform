@@ -15,17 +15,20 @@ export function DeviceRunDetails({
   device,
   run,
   protocolLabel,
+  platform = 'android',
 }: {
   device?: DeviceProfile
   run?: DeviceRunResult
   protocolLabel: string
+  platform?: 'android' | 'ios' | 'harmonyos'
 }) {
+  const isIos = platform === 'ios'
   return (
     <Card
       title={(
         <Space>
           <span>{device?.name ?? '设备详情'}</span>
-          {run && <Tag color="green">{run.mode}</Tag>}
+          {run && <Tag color="green">{isIos ? 'iOS 真机' : run.mode}</Tag>}
           <Tag>{protocolLabel}</Tag>
         </Space>
       )}
@@ -46,8 +49,8 @@ export function DeviceRunDetails({
             className="failure-alert"
             type="info"
             showIcon
-            message={`本次连接：${run.connectionKind === 'network' ? '联网 ADB' : run.connectionKind === 'usb' ? 'USB ADB' : '等待解析'}`}
-            description={run.adbSerial ? `ADB Serial：${run.adbSerial}${run.endpointId ? `；Endpoint：${run.endpointId}` : ''}` : '任务进入该物理设备队列后，会在执行前固化实际连接。'}
+            message={`本次连接：${run.connectionKind === 'network' ? '联网 ADB' : run.connectionKind === 'usb' ? (isIos ? 'USB 直连' : 'USB ADB') : '等待解析'}`}
+            description={run.adbSerial ? `${isIos ? 'UDID' : 'ADB Serial'}：${run.adbSerial}${run.endpointId ? `；Endpoint：${run.endpointId}` : ''}` : '任务进入该物理设备队列后，会在执行前固化实际连接。'}
           />
           <Alert
             className="failure-alert"
@@ -73,7 +76,7 @@ export function DeviceRunDetails({
       <CheckGrid run={run} />
       <Divider />
       <Typography.Text strong>实时日志</Typography.Text>
-      <LogTerminal run={run} />
+      <LogTerminal run={run} platform={platform} />
     </Card>
   )
 }
@@ -122,13 +125,13 @@ function CheckIcon({ check, pending }: { check: CheckResult; pending: boolean })
   return <CloseCircleFilled className="check-failed" />
 }
 
-function LogTerminal({ run }: { run?: DeviceRunResult }) {
+function LogTerminal({ run, platform }: { run?: DeviceRunResult; platform?: 'android' | 'ios' | 'harmonyos' }) {
   return (
     <div className="terminal">
       {!run?.logs.length && <div>等待执行器日志…</div>}
       {run?.logs.map((log, index) => <div key={`${log}-${index}`}>{log}</div>)}
       {run?.status === 'running' && (
-        <div className="terminal-live"><LoadingOutlined /> ADB Worker 正在运行…</div>
+        <div className="terminal-live"><LoadingOutlined /> {platform === 'ios' ? 'iOS Worker 正在运行…' : 'ADB Worker 正在运行…'}</div>
       )}
     </div>
   )

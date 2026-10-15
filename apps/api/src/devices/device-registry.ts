@@ -170,8 +170,13 @@ function resolverFailureCodeForTransport(
 }
 
 function unavailableReason(device: DeviceProfile, endpoints: DeviceEndpoint[]) {
-  if (device.platform !== "android" || device.executionMode !== "adb")
-    return "设备不是 Android ADB 真机";
+  if (device.platform === "ios") {
+    if (!device.eligible) return "设备当前不可调度";
+    return endpoints.some((endpoint) => endpoint.status === "online")
+      ? undefined
+      : "iPhone 未通过数据线连接宿主";
+  }
+  if (device.executionMode !== "adb") return "设备不是 Android ADB 真机";
   if (!device.eligible) return "设备当前不可调度";
   if (endpoints.some((endpoint) => endpoint.status === "online"))
     return undefined;

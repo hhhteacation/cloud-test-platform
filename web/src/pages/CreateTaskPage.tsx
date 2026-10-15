@@ -21,6 +21,7 @@ import { DeviceMatrixSelector } from '../components/task/DeviceMatrixSelector'
 import { ApkSelector } from '../components/task/ApkSelector'
 import { SubmitProgress } from '../components/task/SubmitProgress'
 import { VideoSelector, type SelectedVideo } from '../components/task/VideoSelector'
+import { runPath } from '../navigation/platformNavigation'
 import { isRealPlatform, platformClient } from '../platform/client'
 import { PlatformApiError } from '../platform/errors'
 import type { Artifact, TaskConnectionMode } from '../types'
@@ -34,9 +35,10 @@ import {
 } from '../features/tasks/createTaskModel'
 import { MAX_TASK_INPUT_VIDEO_BYTES, MAX_TASK_VIDEOS, validateUploadFile } from '../utils/uploadValidation'
 
-export function CreateTaskPage() {
+export function CreateTaskPage({ fixedPlatform }: { fixedPlatform?: 'android' | 'ios' } = {}) {
   const navigate = useNavigate()
-  const { devices, loading: devicesLoading, error: devicesError } = usePlatformDevices()
+  const [targetPlatform, setTargetPlatform] = useState<'android' | 'ios'>(fixedPlatform ?? 'android')
+  const { devices, loading: devicesLoading, error: devicesError } = usePlatformDevices(false, targetPlatform)
   const [form] = Form.useForm<{ name: string }>()
   const [apkFile, setApkFile] = useState<File>()
   const [uploadedApk, setUploadedApk] = useState<Artifact>()
@@ -50,11 +52,22 @@ export function CreateTaskPage() {
   const [apkValidationError, setApkValidationError] = useState<string>()
   const initializedDefaultDevices = useRef(false)
 
+  const switchTargetPlatform = (next: 'android' | 'ios') => {
+    if (next === targetPlatform) return
+    setTargetPlatform(next)
+    setApkFile(undefined)
+    setUploadedApk(undefined)
+    setDeviceIds([])
+    setApkValidationError(undefined)
+    setSubmitError(undefined)
+    initializedDefaultDevices.current = false
+  }
+
   useEffect(() => {
     if (!devices.length || initializedDefaultDevices.current) return
     initializedDefaultDevices.current = true
-    setDeviceIds(getDefaultDeviceIds(devices, platformClient.mode))
-  }, [devices])
+    setDeviceIds(getDefaultDeviceIds(devices, platformClient.mode, targetPlatform))
+  }, [devices, targetPlatform])
 
   useEffect(() => {
     selectedVideosRef.current = selectedVideos
@@ -64,10 +77,10 @@ export function CreateTaskPage() {
     for (const video of selectedVideosRef.current) URL.revokeObjectURL(video.previewUrl)
   }, [])
 
-  const selectableDevices = getSelectableDevices(devices, platformClient.mode)
+  const selectableDevices = getSelectableDevices(devices, platformClient.mode, targetPlatform)
 
   const selectApk = (file: File) => {
-    const error = validateUploadFile(file, 'apk')
+    const error = validateUploadFile(file, targetPlatform === 'ios' ? 'ipa' : 'apk')
     if (error) {
       message.error(error)
       return Upload.LIST_IGNORE
@@ -138,6 +151,7 @@ export function CreateTaskPage() {
       devicesError,
       connectionMode,
       platformMode: platformClient.mode,
+      targetPlatform,
     })
     if (validationError) return showSubmitError(validationError, setSubmitError)
 
@@ -150,11 +164,13 @@ export function CreateTaskPage() {
     try {
       const task = await createTaskWithUploads(
         platformClient,
-        { name, apkFile: selectedApk, videoFiles, deviceIds, connectionMode },
+        { name, apkFile: selectedApk, videoFiles, deviceIds, connectionMode, targetPlatform },
         { onStep: setSubmitStep, onApkUploaded: setUploadedApk },
       )
-      message.success(isRealPlatform ? '真实 ADB 测试任务已创建' : 'Mock 测试任务已创建')
-      navigate(`/execution/${task.id}`)
+      message.success(isRealPlatform
+        ? (targetPlatform === 'ios' ? '真实 iOS 测试任务已创建' : '真实 ADB 测试任务已创建')
+        : 'Mock 测试任务已创建')
+      navigate(runPath(task) ?? `/execution/${encodeURIComponent(task.id)}`)
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '创建任务失败'
       setSubmitError(errorMessage)
@@ -173,7 +189,7 @@ export function CreateTaskPage() {
 
   return (
     <div className="page">
-      <PageHeading realMode={isRealPlatform} />
+      <PageHeading realMode={isRealPlatform} targetPlatform={targetPlatform} />
 
       {!isRealPlatform && (
         <Alert
@@ -195,6 +211,18 @@ export function CreateTaskPage() {
         <Row gutter={20}>
           <Col span={15}>
             <Card title="测试配置" className="form-card">
+              {!fixedPlatform && <Form.Item label="目标平台">
+                <Segmented
+                  block
+                  value={targetPlatform}
+                  disabled={submitting}
+                  onChange={(value) => switchTargetPlatform(value as 'android' | 'ios')}
+                  options={[
+                    { value: 'android', label: 'Android 兼容测试' },
+                    { value: 'ios', label: 'iOS 兼容测试' },
+                  ]}
+                />
+              </Form.Item>}
               <Form.Item name="name" label="任务名称" rules={[{ required: true, message: '请输入任务名称' }]}>
                 <Input size="large" maxLength={120} />
               </Form.Item>
@@ -216,11 +244,12 @@ export function CreateTaskPage() {
                   />
                 </Form.Item>
               )}
-              <Form.Item label="测试应用（APK）" required>
+              <Form.Item label={targetPlatform === 'ios' ? '测试应用（IPA）' : '测试应用（APK）'} required>
                 <ApkSelector
                   file={apkFile}
                   artifact={uploadedApk}
                   disabled={submitting}
+                  targetPlatform={targetPlatform}
                   onSelect={selectApk}
                   onRemove={() => {
                     setApkFile(undefined)
@@ -250,7 +279,17 @@ export function CreateTaskPage() {
             </Card>
           </Col>
           <Col span={9}>
-            <Card title="连接方式" className="form-card">
+            {targetPlatform === 'ios' ? (
+              <Card title="连接方式" className="form-card">
+                <Alert
+                  message="iOS 通过数据线直连宿主 Mac"
+                  description="任务执行时自动覆盖安装 IPA、推送视频到应用沙盒、启动处理并回收产物；无需选择连接方式。"
+                  type="info"
+                  showIcon
+                />
+              </Card>
+            ) : (
+              <Card title="连接方式" className="form-card">
               <Segmented
                 block
                 value={connectionMode}
@@ -265,7 +304,8 @@ export function CreateTaskPage() {
               <Typography.Paragraph type="secondary" className="connection-mode-help">
                 {connectionMode === 'auto' ? '优先使用 USB；USB 不可用时使用联网连接。' : connectionMode === 'usb' ? '任务只使用已授权且在线的 USB 连接。' : '任务只使用已连接的联网 ADB Endpoint。'}
               </Typography.Paragraph>
-            </Card>
+              </Card>
+            )}
             <DeviceMatrixSelector
               devices={selectableDevices}
               selectedIds={deviceIds}
@@ -273,6 +313,7 @@ export function CreateTaskPage() {
               loading={devicesLoading}
               disabled={submitting}
               realMode={isRealPlatform}
+              targetPlatform={targetPlatform}
               onChange={setDeviceIds}
               note="同一 APK 和有序视频列表会发送到所有选中设备；不同设备可并行执行，同一设备按列表顺序逐条执行。"
             />
@@ -300,7 +341,7 @@ export function CreateTaskPage() {
         )}
 
         <div className="form-actions">
-          <Button disabled={submitting} onClick={() => navigate('/tasks')}>取消</Button>
+          <Button disabled={submitting} onClick={() => navigate(`/${targetPlatform}/runs`)}>取消</Button>
           <Button type="primary" htmlType="submit" loading={submitting} icon={<PlayCircleOutlined />} size="large">
             {submitting ? '正在提交…' : '开始测试'}
           </Button>
@@ -310,13 +351,13 @@ export function CreateTaskPage() {
   )
 }
 
-function PageHeading({ realMode }: { realMode: boolean }) {
+function PageHeading({ realMode, targetPlatform }: { realMode: boolean; targetPlatform: 'android' | 'ios' }) {
   return (
     <div className="page-heading">
       <div>
-        <Typography.Title level={2}>创建测试任务</Typography.Title>
+        <Typography.Title level={2}>新建 {targetPlatform === 'ios' ? 'iOS' : 'Android'} 兼容测试</Typography.Title>
         <Typography.Text type="secondary">
-          上传已配置执行协议的 APK 和多条有序 MP4，启动多台 Android 真机的视频处理兼容性测试。
+          上传 {targetPlatform === 'ios' ? 'IPA' : 'APK'} 和多条有序 MP4，启动多台 {targetPlatform === 'ios' ? 'iOS' : 'Android'} 真机的视频处理兼容性测试。
         </Typography.Text>
       </div>
       <Tag color={realMode ? 'green' : 'blue'}>{realMode ? 'ADB 真机模式' : 'MVP · Mock 模式'}</Tag>

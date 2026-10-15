@@ -140,3 +140,27 @@ A trusted implementation that prepares and invokes a specific SDK business flow 
 ## Release Policy
 
 A versioned set of platform coverage, required Checks, thresholds, and exemption rules used to calculate whether a software release is blocked, warned, or allowed.
+
+## Application Preparation Mode
+
+The platform-specific way to obtain the test application: Android APK, iOS IPA, or a controlled build from a trusted iOS Xcode template. It is distinct from the business Test Mode.
+
+## Preparation Mode
+
+An application startup state used to check readiness without executing media processing. Only a validated current Execution Manifest can transition a prepared application into processing.
+
+## Execution Manifest
+
+The immutable, versioned specification of an Attempt, including its task, device, lease, application and protocol identities and ordered input artifacts. It scopes inputs and expected results to one execution rather than to files left in an application sandbox.
+
+## Structured Completion Result
+
+A versioned business outcome for one Task Video in one Attempt, bound to its execution and input identities. It distinguishes a successful outcome from an explicit SDK failure and is not inferred from output file presence.
+
+## Completion Marker
+
+A publication record that binds a Structured Completion Result to its exact bytes and execution identity. Its presence alone does not establish producer authenticity, safe publication, or durable acceptance.
+
+## Acceptance Candidate
+
+A result that satisfies preliminary identity, ownership, completion, and outcome checks but has not been durably accepted. Current ownership and lifecycle must still permit the final acceptance.

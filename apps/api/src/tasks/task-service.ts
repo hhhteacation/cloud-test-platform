@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js'
 import type { PlatformDatabase } from '../database.js'
 import { TaskStoreError } from '../database/stores/task-store.js'
 import { DeviceRegistrationError, type DeviceRegistryService } from '../devices/device-registry.js'
+import { findIosExecutionProtocol } from '../ios-app-protocols.js'
 import type { DeviceQueueManager } from '../queue.js'
 import { assertDiskSpace, estimateTaskDiskBudget } from '../storage-health.js'
 import type { DevicePlatform, TaskConnectionMode } from '../types.js'
@@ -67,27 +68,56 @@ export class TaskService {
   report(taskId: string) { return this.database.getReport(taskId) }
 
   async create(body: CreateTaskCommand) {
-    if ((body.platform ?? 'android') !== 'android') {
-      throw new TaskRequestError(409, 'PLATFORM_NOT_AVAILABLE', '当前只开放 Android 兼容测试；iOS 与 HarmonyOS 正在规划中')
+    const platform = (body.platform ?? 'android') as 'android' | 'ios'
+    if (platform !== 'android' && platform !== 'ios') {
+      throw new TaskRequestError(409, 'PLATFORM_NOT_AVAILABLE', '当前开放 Android 与 iOS 兼容测试；HarmonyOS 正在规划中')
     }
     const name = body.name?.trim()
     if (!name) throw new TaskRequestError(400, 'TASK_NAME_REQUIRED', '请输入任务名称')
 
-    const apk = body.apkArtifactId ? this.database.getArtifact(body.apkArtifactId) : undefined
-    if (!apk || apk.kind !== 'apk') throw new TaskRequestError(400, 'APK_REQUIRED', '请选择已上传的 APK')
+    const app = body.apkArtifactId ? this.database.getArtifact(body.apkArtifactId) : undefined
+    const expectedKind = platform === 'ios' ? 'ipa' : 'apk'
+    if (!app || app.kind !== expectedKind) {
+      throw new TaskRequestError(400, 'APK_REQUIRED', platform === 'ios' ? '请选择已上传的 IPA' : '请选择已上传的 APK')
+    }
     const videoArtifactIds = this.resolveVideoArtifactIds(body)
     const videos = this.resolveVideoArtifacts(videoArtifactIds)
-    if (!findApkExecutionProtocol(apk.packageName)) {
-      throw new TaskRequestError(400, 'UNSUPPORTED_APK_PROTOCOL', `APK 包名 ${apk.packageName ?? '未知'} 尚未配置可执行协议`)
+    if (platform === 'ios') {
+      if (!findIosExecutionProtocol(app.packageName)) {
+        throw new TaskRequestError(400, 'UNSUPPORTED_IPA_PROTOCOL', `IPA bundle id ${app.packageName ?? '未知'} 尚未配置 iOS 执行协议`)
+      }
+    } else if (!findApkExecutionProtocol(app.packageName)) {
+      throw new TaskRequestError(400, 'UNSUPPORTED_APK_PROTOCOL', `APK 包名 ${app.packageName ?? '未知'} 尚未配置可执行协议`)
     }
     if (body.testPlan?.type !== 'sdk-video-processing-compatibility') {
       throw new TaskRequestError(400, 'INVALID_TEST_PLAN', '不支持此测试计划')
     }
 
     const deviceIds = body.deviceIds ?? []
-    if (!deviceIds.length) throw new TaskRequestError(400, 'DEVICE_REQUIRED', '请至少选择一台在线 Android 真机')
+    if (!deviceIds.length) throw new TaskRequestError(400, 'DEVICE_REQUIRED', platform === 'ios' ? '请至少选择一台 iOS 真机' : '请至少选择一台在线 Android 真机')
     if (new Set(deviceIds).size !== deviceIds.length) {
       throw new TaskRequestError(400, 'DUPLICATE_DEVICE_ID', '设备列表中存在重复 ID')
+    }
+
+    if (platform === 'ios') {
+      // iOS 执行不经 ADB Endpoint 解析；这里只做设备存在性与平台匹配检查。
+      for (const deviceId of deviceIds) {
+        const device = this.database.getDevice(deviceId)
+        if (!device || device.platform !== 'ios') {
+          throw new TaskRequestError(400, 'IOS_DEVICE_REQUIRED', `设备 ${deviceId} 不是已录入的 iPhone`)
+        }
+      }
+      const inputVideoBytes = videos.reduce((total, video) => total + video.sizeBytes, 0)
+      const budget = estimateTaskDiskBudget({
+        inputVideoBytes,
+        videoCount: videos.length,
+        deviceCount: deviceIds.length,
+        outputExpansionFactor: this.config.taskOutputExpansionFactor ?? 1.5,
+        perVideoRunOverheadBytes: this.config.taskVideoRunOverheadBytes ?? (this.config.maxLogcatBytes + 64 * 1024 * 1024),
+        safetyReserveBytes: this.config.minFreeDiskBytes,
+      })
+      await this.diskCheck(this.config.dataDir, budget.requiredAvailableBytes)
+      return this.enqueueTask(body, name, platform, app.id, videoArtifactIds, deviceIds, 'usb')
     }
 
     const connectionMode = body.connectionMode ?? 'auto'
@@ -131,7 +161,18 @@ export class TaskService {
       safetyReserveBytes: this.config.minFreeDiskBytes,
     })
     await this.diskCheck(this.config.dataDir, budget.requiredAvailableBytes)
+    return this.enqueueTask(body, name, platform, app.id, videoArtifactIds, deviceIds, connectionMode)
+  }
 
+  private enqueueTask(
+    body: CreateTaskCommand,
+    name: string,
+    platform: 'android' | 'ios',
+    apkArtifactId: string,
+    videoArtifactIds: string[],
+    deviceIds: string[],
+    connectionMode: 'auto' | 'usb' | 'network',
+  ) {
     const timeout = Number(body.testPlan?.timeoutSeconds ?? 300)
     const timeoutSeconds = Number.isFinite(timeout) ? Math.max(30, Math.min(1800, timeout)) : 300
     // 此处到 enqueueTask 之间没有 await；先检查可接收状态，避免关闭竞态留下 queued 任务。
@@ -139,7 +180,7 @@ export class TaskService {
     let task
     try {
       task = this.database.createTask({
-        platform: 'android', name, apkArtifactId: apk.id, videoArtifactIds, deviceIds, timeoutSeconds,
+        platform, name, apkArtifactId, videoArtifactIds, deviceIds, timeoutSeconds,
         connectionMode,
       })
     } catch (error) {

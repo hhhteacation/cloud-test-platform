@@ -156,3 +156,98 @@ describe('HttpTestPlatformClient task normalization', () => {
   })
 
 })
+
+
+describe('HttpTestPlatformClient Xcode configuration', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('reads the catalog and sends only registered configuration IDs to preflight', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ executionEnabled: false }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new HttpTestPlatformClient('/api')
+    await client.getIosXcodeCatalog()
+    const input = { templateId: 'demo', templateVersion: 'v1', deviceId: 'iphone', videoArtifactIds: ['video-2', 'video-1'] }
+    await client.preflightIosXcode(input)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/ios/xcode/catalog', undefined)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/ios/xcode/preflight', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    })
+  })
+})
+
+describe('HttpTestPlatformClient durable iOS preparations', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('uses only preparation endpoints, preserving the idempotency ID and expected configuration digest', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new HttpTestPlatformClient('/api')
+    const input = { templateId: 'demo', templateVersion: 'v1', videoArtifactIds: ['video'], deviceId: 'iphone', requestId: 'approved-request-id', expectedSpecificationSha256: 'a'.repeat(64) }
+    await client.createIosXcodePreparation(input)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+    await client.listIosXcodePreparations()
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations', undefined)
+    await client.cancelIosXcodePreparation('record/with?special')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations/record%2Fwith%3Fspecial/cancel', { method: 'POST' })
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/tasks'))).toBe(true)
+  })
+})
+
+
+describe('HttpTestPlatformClient platform iOS build stages', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('preserves request identity, encodes both scopes and never calls task endpoints', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new HttpTestPlatformClient('/api')
+    const input = { requestId: 'same-request', expectedSpecificationSha256: 'a'.repeat(64) }
+    await client.requestIosXcodeBuild('prep/one?', input)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations/prep%2Fone%3F/builds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+    await client.getIosXcodeBuild('prep/one?', 'build/#')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations/prep%2Fone%3F/builds/build%2F%23', undefined)
+    await client.cancelIosXcodeBuild('prep/one?', 'build/#')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ios/xcode/preparations/prep%2Fone%3F/builds/build%2F%23/cancel', { method: 'POST' })
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('/tasks'))).toBe(true)
+  })
+  it('exposes the safe API rejection instead of inventing build success', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'IOS_PLATFORM_BUILD_NOT_CONFIGURED', message: '管理员未配置平台签名构建审批' }), { status: 503 })))
+    await expect(new HttpTestPlatformClient('/api').requestIosXcodeBuild('prep', { requestId: 'request', expectedSpecificationSha256: 'a'.repeat(64) })).rejects.toMatchObject({ code: 'IOS_PLATFORM_BUILD_NOT_CONFIGURED', message: '管理员未配置平台签名构建审批' })
+  })
+})
+
+describe('formal Xcode task promotion HTTP adapter', () => {
+  it('encodes both identities and posts only the promotion command to the dedicated route', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'task-one', status: 'awaiting_gates', executionMode: 'xcode_project' }), { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const input = { requestId: 'stable-request', expectedSpecificationSha256: 'a'.repeat(64), expectedProductSha256: 'b'.repeat(64) }
+    const task = await new HttpTestPlatformClient('/api').promoteIosXcodeBuild('prep/one?', 'build/#', input)
+    expect(fetchMock).toHaveBeenCalledWith('/api/ios/xcode/preparations/prep%2Fone%3F/builds/build%2F%23/task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+    expect(task.status).toBe('awaiting_gates')
+  })
+  it('surfaces the safe product rejection, never falls back to generic IPA task creation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'IOS_PROMOTION_PRODUCT_CHANGED', message: '产物已变化' }), { status: 409 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(new HttpTestPlatformClient('/api').promoteIosXcodeBuild('prep', 'build', { requestId: 'request', expectedSpecificationSha256: 'a'.repeat(64), expectedProductSha256: 'b'.repeat(64) })).rejects.toMatchObject({ code: 'IOS_PROMOTION_PRODUCT_CHANGED' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('HttpTestPlatformClient formal iOS device checks', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('GET reads history without issuing POST, encodes IDs and disables caches', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('null', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new HttpTestPlatformClient('/api')
+    expect(await client.getIosTaskDeviceCheck('task/with ?')).toBe(null)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/api/ios/xcode/tasks/task%2Fwith%20%3F/device-check', { cache: 'no-store' })
+  })
+  it('POST preserves UUID but sends no caller-supplied target, authority, paths or ready flag', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new HttpTestPlatformClient('/api')
+    const input = { requestId: '86dfdb85-c081-450e-8929-c8917726555f', udid: 'injected', installAuthorized: true, ready: true, path: '/tmp/injected' }
+    await client.requestIosTaskDeviceCheck('task/one', input)
+    expect(fetchMock).toHaveBeenCalledWith('/api/ios/xcode/tasks/task%2Fone/device-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: input.requestId }),
+    })
+  })
+})
