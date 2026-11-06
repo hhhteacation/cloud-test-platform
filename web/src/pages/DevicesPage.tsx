@@ -125,6 +125,12 @@ function endpointAddress(endpoint?: DeviceEndpoint) {
   return endpoint.adbSerial || "-";
 }
 
+function networkErrorSummary(value?: string) {
+  if (!value) return "-";
+  const firstLine = value.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return firstLine || "连接失败详情";
+}
+
 interface NetworkEndpointFormValues {
   deviceId: string;
   host: string;
@@ -768,10 +774,16 @@ export function DevicesPage() {
     },
     {
       title: "连接错误",
+      width: 360,
       render: (_, device) =>
         device.endpoints?.network?.lastError ? (
-          <Typography.Text type="danger">
-            {device.endpoints.network.lastError}
+          <Typography.Text
+            data-testid="network-endpoint-error"
+            type="danger"
+            ellipsis={{ tooltip: device.endpoints.network.lastError }}
+            style={{ display: "block", maxWidth: 330 }}
+          >
+            {networkErrorSummary(device.endpoints.network.lastError)}
           </Typography.Text>
         ) : (
           "-"
@@ -1319,7 +1331,7 @@ export function DevicesPage() {
               columns={networkEndpointColumns}
               dataSource={androidDevices}
               pagination={false}
-              scroll={{ x: 1200 }}
+              scroll={{ x: 1600 }}
             />
           </Card>
         </Space>

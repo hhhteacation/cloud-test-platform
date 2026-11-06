@@ -288,6 +288,31 @@ describe("DevicesPage 一键联网连接", () => {
     expect(container.textContent).not.toContain("采用候选");
   });
 
+  it("长连接错误只显示单行摘要，不撑坏 Endpoint 表格布局", async () => {
+    const errorDevice = device("offline");
+    errorDevice.endpoints!.network!.lastError =
+      "ADB server didn't ACK\nFull server startup log: could not install smartsocket listener: Address already in use\nerror: cannot connect to daemon";
+    listDevices.mockReset().mockResolvedValue([errorDevice]);
+
+    await act(async () => root.render(<DevicesPage />));
+    await act(async () => Promise.resolve());
+    const networkTab = Array.from(
+      container.querySelectorAll("[role=tab]"),
+    ).find((item) => item.textContent?.includes("联网连接"));
+    await act(async () =>
+      networkTab?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    await act(async () => Promise.resolve());
+
+    const error = container.querySelector(
+      '[data-testid="network-endpoint-error"]',
+    ) as HTMLElement | null;
+    expect(error).not.toBeNull();
+    expect(error?.textContent).toBe("ADB server didn't ACK");
+    expect(error?.style.display).toBe("block");
+    expect(error?.style.maxWidth).toBe("330px");
+  });
+
   it("人工处理锁定应展示准确阻止语义并通过受控恢复接口刷新三类状态", async () => {
     const locked = device("offline");
     locked.networkConnection = {
