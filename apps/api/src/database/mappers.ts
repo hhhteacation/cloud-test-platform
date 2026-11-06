@@ -42,6 +42,6 @@ export function mapOutputRow(row: DatabaseRow): TestOutput {
     id, taskId: stringValue(row.task_id), deviceRunId: stringValue(row.device_run_id),
     videoRunResultId: stringValue(row.video_run_result_id) || undefined, kind: 'processed_video',
     name: stringValue(row.name), mimeType: 'video/mp4', sizeBytes: numberValue(row.size_bytes), sha256: stringValue(row.sha256),
-    previewUrl: `/api/outputs/${id}/content`, downloadUrl: `/api/outputs/${id}/download`,
+    previewUrl: `/api/outputs/${id}/preview`, downloadUrl: `/api/outputs/${id}/download`,
   }
 }

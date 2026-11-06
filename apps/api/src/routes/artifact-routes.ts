@@ -10,6 +10,7 @@ import {
 } from '../artifacts.js'
 import type { PlatformDatabase } from '../database.js'
 import { sendVideoFile } from '../http-file.js'
+import type { MediaPreviewService } from '../media-preview.js'
 import type { ArtifactKind, ArtifactRecord } from '../types.js'
 
 function artifactResponse(artifact: ArtifactRecord) {
@@ -19,12 +20,12 @@ function artifactResponse(artifact: ArtifactRecord) {
     sizeBytes: artifact.sizeBytes, mimeType: artifact.mimeType, sha256: artifact.sha256,
     packageName: artifact.packageName,
     protocol: protocol ? toPublicApkProtocol(protocol) : undefined,
-    previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/content` : undefined,
+    previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/preview` : undefined,
     downloadUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/download` : undefined,
   }
 }
 
-export function registerArtifactRoutes(app: FastifyInstance, database: PlatformDatabase, artifacts: ArtifactService) {
+export function registerArtifactRoutes(app: FastifyInstance, database: PlatformDatabase, artifacts: ArtifactService, mediaPreview?: MediaPreviewService) {
   app.post<{ Querystring: { kind?: string } }>('/api/artifacts', async (request, reply) => {
     const kind = request.query.kind as ArtifactKind | undefined
     if (kind !== 'apk' && kind !== 'ipa' && kind !== 'video') return reply.code(400).send({ code: 'INVALID_ARTIFACT_KIND', message: 'kind 必须是 apk、ipa 或 video' })
@@ -63,4 +64,19 @@ export function registerArtifactRoutes(app: FastifyInstance, database: PlatformD
         : { inlineName: artifact.originalName })
     })
   }
+
+  app.get<{ Params: { id: string } }>('/api/artifacts/:id/preview', async (request, reply) => {
+    const artifact = database.getArtifact(request.params.id)
+    if (!artifact || artifact.kind !== 'video') return reply.code(404).send({ code: 'ARTIFACT_NOT_FOUND', message: '视频素材不存在' })
+    try {
+      await access(artifact.storagePath)
+      const previewPath = mediaPreview
+        ? await mediaPreview.ensure({ path: artifact.storagePath, cacheKey: artifact.sha256 || artifact.storagePath })
+        : artifact.storagePath
+      return sendVideoFile(request, reply, previewPath, { inlineName: artifact.originalName })
+    } catch (error) {
+      request.log.error(error)
+      return reply.code(500).send({ code: 'ARTIFACT_PREVIEW_FAILED', message: '视频预览生成失败，请下载原视频查看' })
+    }
+  })
 }

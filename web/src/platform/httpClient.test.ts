@@ -14,7 +14,7 @@ function legacyTask(status: TestTask['status']): Omit<TestTask, 'capabilities'> 
       name: 'input.mp4',
       sizeBytes: 100,
       mimeType: 'video/mp4',
-      previewUrl: '/api/artifacts/video-1/content',
+      previewUrl: '/api/artifacts/video-1/preview',
     },
     deviceIds: ['honor-magic-v3'],
     status,

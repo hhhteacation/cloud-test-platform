@@ -40,7 +40,7 @@ describe('formal iOS output registration and report delivery', () => {
       const result = report.videoRuns[execution.taskVideoId][t.claim.deviceId]
       expect(result.outputs).toHaveLength(1)
       expect(result.primaryOutput).toMatchObject({ videoRunResultId: execution.videoRunResultId, sizeBytes: t.evidence(index).outputBytes!.length })
-      expect(result.primaryOutput?.previewUrl).toMatch(/^\/api\/outputs\/output-.+\/content$/)
+      expect(result.primaryOutput?.previewUrl).toMatch(/^\/api\/outputs\/output-.+\/preview$/)
       expect(result.primaryOutput?.downloadUrl).toMatch(/^\/api\/outputs\/output-.+\/download$/)
     }
   })

@@ -371,7 +371,7 @@ export class TaskStore {
       id: artifact.id, kind: artifact.kind, name: artifact.originalName,
       sizeBytes: artifact.sizeBytes, mimeType: artifact.mimeType, sha256: artifact.sha256,
       packageName: artifact.packageName, protocol: protocol ? toPublicApkProtocol(protocol) : undefined,
-      previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/content` : undefined,
+      previewUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/preview` : undefined,
       downloadUrl: artifact.kind === 'video' ? `/api/artifacts/${artifact.id}/download` : undefined,
     }
   }

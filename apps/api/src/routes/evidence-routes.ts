@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import type { AppConfig } from '../config.js'
 import type { PlatformDatabase } from '../database.js'
 import { sendVideoFile } from '../http-file.js'
+import type { MediaPreviewService } from '../media-preview.js'
 
 export function resolveEvidenceFilePath(runDirectory: string, relativePath: string): string | undefined {
   const parts = relativePath.split(/[\\/]+/)
@@ -18,7 +19,7 @@ export function resolveEvidenceFilePath(runDirectory: string, relativePath: stri
   return filePath.startsWith(`${resolvedRunDirectory}${path.sep}`) ? filePath : undefined
 }
 
-export function registerEvidenceRoutes(app: FastifyInstance, database: PlatformDatabase, config: AppConfig) {
+export function registerEvidenceRoutes(app: FastifyInstance, database: PlatformDatabase, config: AppConfig, mediaPreview?: MediaPreviewService) {
   app.get<{ Params: { taskId: string; runId: string; '*': string } }>('/api/tasks/:taskId/device-runs/:runId/evidence/*', async (request, reply) => {
     const { taskId, runId } = request.params
     if (!database.hasDeviceRun(taskId, runId)) {
@@ -120,4 +121,20 @@ export function registerEvidenceRoutes(app: FastifyInstance, database: PlatformD
       } catch { return reply.code(404).send({ code: 'OUTPUT_FILE_MISSING', message: '输出视频记录存在，但磁盘文件不存在' }) }
     })
   }
+
+  app.get<{ Params: { id: string } }>('/api/outputs/:id/preview', async (request, reply) => {
+    const output = database.getOutputRecord(request.params.id)
+    if (!output) return reply.code(404).send({ code: 'OUTPUT_NOT_FOUND', message: '输出视频不存在' })
+    const filePath = String(output.storage_path)
+    try {
+      await access(filePath)
+      const previewPath = mediaPreview
+        ? await mediaPreview.ensure({ path: filePath, cacheKey: String(output.sha256 || filePath) })
+        : filePath
+      return sendVideoFile(request, reply, previewPath, { inlineName: String(output.name) })
+    } catch (error) {
+      request.log.error(error)
+      return reply.code(500).send({ code: 'OUTPUT_PREVIEW_FAILED', message: '输出视频预览生成失败，请下载原视频查看' })
+    }
+  })
 }

@@ -6,12 +6,12 @@ import { MultiVideoComparison } from './MultiVideoComparison'
 function report(): TestReport {
   const asset = {
     id: 'input', kind: 'video' as const, name: '飞书 20260724-172236.mp4', sizeBytes: 10, mimeType: 'video/mp4',
-    previewUrl: '/api/artifacts/input/content', downloadUrl: '/api/artifacts/input/download',
+    previewUrl: '/api/artifacts/input/preview', downloadUrl: '/api/artifacts/input/download',
   }
   const output = {
     id: 'output', taskId: 'task', deviceRunId: 'run', kind: 'processed_video' as const,
     name: 'HONOR_FCP-AN10_飞书 20260724-172236_stabilized.mp4', sizeBytes: 10, mimeType: 'video/mp4' as const,
-    sha256: 'sha', previewUrl: '/api/outputs/output/content', downloadUrl: '/api/outputs/output/download',
+    sha256: 'sha', previewUrl: '/api/outputs/output/preview', downloadUrl: '/api/outputs/output/download',
   }
   return {
     id: 'task', platform: 'android', name: 'download links', asset, deviceIds: ['device'], status: 'passed', progress: 100,
@@ -34,15 +34,15 @@ describe('video comparison downloads', () => {
     expect(html).toContain('download="HONOR_FCP-AN10_飞书 20260724-172236_stabilized.mp4"')
     expect(html).toContain('下载原视频')
     expect(html).toContain('下载输出视频')
-    expect(html).toContain('src="/api/artifacts/input/content"')
-    expect(html).toContain('src="/api/outputs/output/content"')
+    expect(html).toContain('src="/api/artifacts/input/preview"')
+    expect(html).toContain('src="/api/outputs/output/preview"')
   })
 
   it('falls back to the preview URL for older input metadata without a download URL', () => {
     const data = report()
     delete data.videos![0].asset.downloadUrl
     const html = renderToStaticMarkup(<MultiVideoComparison report={data} devices={[]} />)
-    expect(html).toContain('href="/api/artifacts/input/content"')
+    expect(html).toContain('href="/api/artifacts/input/preview"')
     expect(html).toContain('download="飞书 20260724-172236.mp4"')
   })
 })

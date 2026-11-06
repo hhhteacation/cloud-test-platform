@@ -24,6 +24,7 @@ import {
 } from "./devices/managed-observation-adoption-gate.js";
 import { registerLocalAccessGuard } from "./local-access.js";
 import { MediaIntegrityChecker } from "./media-integrity.js";
+import { MediaPreviewService } from './media-preview.js';
 import { BoundedProcessRunner } from "./process.js";
 import { DeviceQueueManager } from "./queue.js";
 import { EndpointResolvingWorker } from "./execution/endpoint-resolving-worker.js";
@@ -119,6 +120,7 @@ async function buildServerWhileOwned(options: BuildServerOptions, config: AppCon
     runner: processRunner,
     config,
   });
+  const mediaPreview = MediaPreviewService.fromConfig(config, processRunner);
   const adbWorker = new AdbWorker(
     database,
     mediaIntegrityChecker,
@@ -227,7 +229,7 @@ async function buildServerWhileOwned(options: BuildServerOptions, config: AppCon
       configLoadedAt: managedGateConfigLoadedAt,
     }),
   });
-  registerArtifactRoutes(app, database, artifactService);
+  registerArtifactRoutes(app, database, artifactService, mediaPreview);
   registerIosDemoVideoImportRoutes(app, demoVideoImports);
   registerIosDeviceRoutes(app, { database, config, runner: processRunner });
   const taskDeviceChecks = new IosPlatformDeviceCheckService(database.iosTaskDeviceChecks,
@@ -240,7 +242,7 @@ async function buildServerWhileOwned(options: BuildServerOptions, config: AppCon
   registerIosXcodeRoutes(app, xcodeCatalog, new IosXcodePreparationService(xcodeCatalog, database.iosXcodePreparations, platformBuilds, taskPromotions), platformBuilds, taskPromotions);
   registerTaskRoutes(app, taskService);
   registerTaskDeletionRoute(app, taskDeletionService);
-  registerEvidenceRoutes(app, database, config);
+  registerEvidenceRoutes(app, database, config, mediaPreview);
 
   const orphanDirectories = await artifactService.reportOrphans();
   if (orphanDirectories.length) {
