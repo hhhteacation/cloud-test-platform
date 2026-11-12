@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AppConfig } from './config.js'
 import { buildServer } from './server.js'
+import { ArtifactService } from './artifacts.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -126,5 +127,81 @@ describe('formal iOS device-check composition', () => {
       expect((await app.inject({ url, headers: { host: '192.168.1.20:3000' } })).statusCode).toBe(403)
       expect((await app.inject({ method: 'POST', url, headers: { host: '192.168.1.20:3000' }, payload: { requestId: randomUUID() } })).statusCode).toBe(403)
     } finally { await app.close() }
+  })
+})
+
+describe('upload boundary guard', () => {
+  it('rejects invalid boundaries before reading the request body or invoking request.file()', async () => {
+    const app = await buildServer({ config: await testConfig(), skipPreflight: true })
+    const file = vi.fn(async () => { throw new Error('invalid request reached file parser') })
+    const parseBody = vi.fn()
+    app.addHook('onRequest', async request => { request.file = file })
+    app.addHook('preParsing', async (_request, _reply, payload) => { parseBody(); return payload })
+    try {
+      for (const contentType of [
+        'multipart/form-data', 'multipart/form-data; boundary=""',
+        `multipart/form-data; boundary=${'a'.repeat(71)}`,
+        `multipart/form-data; boundary=${'a'.repeat(252)}`,
+        'multipart/form-data; boundary=first; BOUNDARY=second',
+        'multipart/form-data; boundary*0=first; boundary=second',
+        'multipart/form-data; boundary="open',
+        'multipart/form-data; boundary="fixture"garbage',
+      ]) {
+        const response = await app.inject({ method: 'POST', url: '/api/artifacts?kind=video',
+          headers: { 'content-type': contentType }, payload: 'unparsed fixture' })
+        expect(response.statusCode, contentType).toBe(400)
+        expect(response.json()).toMatchObject({ code: 'INVALID_MULTIPART_BOUNDARY' })
+      }
+      expect(file).not.toHaveBeenCalled()
+      expect(parseBody).not.toHaveBeenCalled()
+    } finally { await app.close() }
+  })
+
+  it('preserves remote 403 and validates IPA boundaries without disabling iOS', async () => {
+    const app = await buildServer({ config: await testConfig(), skipPreflight: true })
+    try {
+      const headers = { 'content-type': 'multipart/form-data' }
+      const remote = await app.inject({ method: 'POST', url: '/api/artifacts?kind=video',
+        headers: { ...headers, origin: 'https://outside.example' }, payload: 'fixture' })
+      expect(remote.statusCode).toBe(403)
+      expect(remote.json().code).toBe('LOCAL_ACCESS_ONLY')
+      const ipa = await app.inject({ method: 'POST', url: '/api/artifacts?kind=ipa', headers, payload: 'fixture' })
+      expect(ipa.statusCode).toBe(400)
+      expect(ipa.json().code).toBe('INVALID_MULTIPART_BOUNDARY')
+      const json = await app.inject({ method: 'POST', url: '/api/tasks', payload: { platform: 'android' } })
+      expect(json.statusCode).toBe(400)
+      expect(json.json().code).toBe('TASK_NAME_REQUIRED')
+    } finally { await app.close() }
+  })
+
+  it('accepts real multipart parsing for browser FormData, quoted boundaries and the 70-character limit', async () => {
+    const app = await buildServer({ config: await testConfig(), skipPreflight: true })
+    const contents = 'fixture-video'
+    const save = vi.spyOn(ArtifactService.prototype, 'saveUpload').mockImplementation(async (part, kind) => {
+      let received = ''
+      for await (const chunk of part.file) received += chunk.toString()
+      expect(received).toBe(contents)
+      return { id: 'fixture', kind, originalName: part.filename, mimeType: part.mimetype,
+        storagePath: '/fixture/input.mp4', sizeBytes: received.length, sha256: 'fixture', createdAt: 'fixture' }
+    })
+    try {
+      for (const [boundary, encoded] of [
+        ['fixture', 'fixture'], ['a'.repeat(70), 'a'.repeat(70)],
+        ['internal space', '"internal space"'],
+      ]) {
+        const payload = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="input.mp4"\r\nContent-Type: video/mp4\r\n\r\n${contents}\r\n--${boundary}--\r\n`
+        const response = await app.inject({ method: 'POST', url: '/api/artifacts?kind=video',
+          headers: { 'content-type': `multipart/form-data; boundary=${encoded}` }, payload })
+        expect(response.statusCode, encoded).toBe(201)
+      }
+      const body = new FormData()
+      body.append('file', new Blob([contents], { type: 'video/mp4' }), 'input.mp4')
+      const browserRequest = new Request('http://localhost/api/artifacts?kind=video', { method: 'POST', body })
+      const response = await app.inject({ method: 'POST', url: '/api/artifacts?kind=video',
+        headers: { 'content-type': browserRequest.headers.get('content-type')! },
+        payload: Buffer.from(await browserRequest.arrayBuffer()) })
+      expect(response.statusCode).toBe(201)
+      expect(save).toHaveBeenCalledTimes(4)
+    } finally { save.mockRestore(); await app.close() }
   })
 })

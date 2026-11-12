@@ -7,3 +7,5 @@ allowBuilds:
   '@ffprobe-installer/darwin-arm64': true
   '@ffprobe-installer/linux-x64': true
   esbuild: true
+overrides:
+  '@fastify/busboy': 3.2.2

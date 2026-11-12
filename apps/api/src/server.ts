@@ -23,6 +23,7 @@ import {
   runManagedObservationCycle,
 } from "./devices/managed-observation-adoption-gate.js";
 import { registerLocalAccessGuard } from "./local-access.js";
+import { hasValidMultipartBoundary } from "./multipart-boundary.js";
 import { MediaIntegrityChecker } from "./media-integrity.js";
 import { MediaPreviewService } from './media-preview.js';
 import { BoundedProcessRunner } from "./process.js";
@@ -209,6 +210,14 @@ async function buildServerWhileOwned(options: BuildServerOptions, config: AppCon
     },
   });
   registerLocalAccessGuard(app);
+  app.addHook('onRequest', async (request, reply) => {
+    if (!hasValidMultipartBoundary(request.headers['content-type'])) {
+      return reply.code(400).send({
+        code: 'INVALID_MULTIPART_BOUNDARY',
+        message: '上传请求的 boundary 不合法',
+      });
+    }
+  });
   app.log.info(
     {
       effectiveEnabled: config.managedObservationAdoptionEnabled,
